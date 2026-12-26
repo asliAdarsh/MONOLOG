@@ -204,9 +204,15 @@ object MediaEncodingHelper {
         try {
             val resolver = context.contentResolver
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            resolver.openInputStream(uri)?.use { stream ->
+            // decodeStream returns null when inJustDecodeBounds is true, so check the stream itself.
+            val boundsStream = resolver.openInputStream(uri)
+                ?: return@withContext Result.failure(IllegalStateException("Unable to read selected image."))
+            boundsStream.use { stream ->
                 BitmapFactory.decodeStream(stream, null, bounds)
-            } ?: return@withContext Result.failure(IllegalStateException("Unable to read selected image."))
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                return@withContext Result.failure(IllegalStateException("Unsupported or corrupted image format."))
+            }
 
             val largest = max(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
             var sampleSize = 1
