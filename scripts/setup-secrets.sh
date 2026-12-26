@@ -5,17 +5,13 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="${ROOT_DIR}/.env"
 
 if [[ ! -f "${ENV_FILE}" ]]; then
-  echo "Missing ${ENV_FILE}. Create .env with your credentials first." >&2
+  echo "Missing ${ENV_FILE}. Copy .env.example to .env and fill in your credentials first." >&2
   exit 1
 fi
 
-tmp_env="$(mktemp)"
-trap 'rm -f "${tmp_env}"' EXIT
-tr -d '\r' < "${ENV_FILE}" > "${tmp_env}"
-
 set -a
 # shellcheck source=/dev/null
-source "${tmp_env}"
+source "${ENV_FILE}"
 set +a
 
 required_vars=(
@@ -38,14 +34,62 @@ for var in "${required_vars[@]}"; do
   fi
 done
 
-xml_escape() {
-  local s="$1"
-  s="${s//&/&amp;}"
-  s="${s//</&lt;}"
-  s="${s//>/&gt;}"
-  s="${s//\"/&quot;}"
-  s="${s//\'/&apos;}"
-  printf '%s' "$s"
+cat > "${ROOT_DIR}/app/google-services.json" <<EOF
+{
+  "project_info": {
+    "project_number": "${FIREBASE_PROJECT_NUMBER}",
+    "project_id": "${FIREBASE_PROJECT_ID}",
+    "storage_bucket": "${FIREBASE_STORAGE_BUCKET}"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "${FIREBASE_APP_ID}",
+        "android_client_info": {
+          "package_name": "com.aistudio.monolog.kqvmtx"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "${FIREBASE_ANDROID_OAUTH_CLIENT_ID}",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.monolog.kqvmtx",
+            "certificate_hash": "${FIREBASE_ANDROID_CERT_HASH}"
+          }
+        },
+        {
+          "client_id": "${FIREBASE_WEB_OAUTH_CLIENT_ID}",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "${FIREBASE_API_KEY}"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "${FIREBASE_WEB_OAUTH_CLIENT_ID}",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
 }
+EOF
 
-mkdir -p "${ROOT_DIR}/app" "${ROOT_DIR}/app/src/main/res/values"
+cat > "${ROOT_DIR}/app/src/main/res/values/firebase_applet_config.xml" <<EOF
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">${FIRESTORE_DATABASE_ID}</string>
+    <string name="recaptcha_site_key" translatable="false">${RECAPTCHA_SITE_KEY}</string>
+</resources>
+EOF
+
+echo "Generated app/google-services.json and app/src/main/res/values/firebase_applet_config.xml from .env"
