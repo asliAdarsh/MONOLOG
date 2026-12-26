@@ -337,6 +337,8 @@ fun AuthScreen(
                         singleLine = true,
                         enabled = !isBusy,
                         keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
                             keyboardType = if (authMode == EmailAuthMode.SIGN_IN) KeyboardType.Text else KeyboardType.Email,
                             imeAction = ImeAction.Next,
                         ),

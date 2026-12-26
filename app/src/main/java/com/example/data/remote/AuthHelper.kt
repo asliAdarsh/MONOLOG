@@ -28,6 +28,8 @@ import com.google.firebase.auth.auth
 import com.google.firebase.auth.userProfileChangeRequest
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -120,7 +122,18 @@ suspend fun resolveEmailForUsername(db: FirebaseFirestore, identifier: String): 
     if (trimmed.contains("@") && !trimmed.startsWith("@")) return trimmed
     val handleKey = normalizeHandleKey(trimmed)
     if (!isValidHandleKey(handleKey)) return null
-    val doc = db.collection("usernames").document(handleKey).get().await()
+    val docRef = db.collection("usernames").document(handleKey)
+    val doc = try {
+        docRef.get(Source.SERVER).await()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: FirebaseFirestoreException) {
+        if (e.code == FirebaseFirestoreException.Code.UNAVAILABLE) {
+            docRef.get(Source.DEFAULT).await()
+        } else {
+            throw e
+        }
+    }
     return if (doc.exists()) doc.getString("email")?.trim()?.takeIf { it.isNotBlank() } else null
 }
 
@@ -135,13 +148,23 @@ private fun mapFirebaseAuthError(error: Exception, fallback: String): String {
         return "Password is too weak. Use at least 6 characters."
     }
     if (error is FirebaseAuthInvalidCredentialsException) {
-        return "Invalid email or password."
+        return "Invalid username/email or password."
+    }
+    if (error is FirebaseFirestoreException) {
+        Log.w("Auth", "Firestore lookup error (${error.code}): ${error.message}")
+        return when (error.code) {
+            FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                "Username lookup is currently blocked. Please sign in with your email address."
+            FirebaseFirestoreException.Code.UNAVAILABLE ->
+                "Network error. Check your internet connection and try again."
+            else -> error.localizedMessage ?: fallback
+        }
     }
     if (error is FirebaseAuthException) {
         return when (error.errorCode) {
             "ERROR_INVALID_EMAIL" -> "Enter a valid email address."
             "ERROR_USER_NOT_FOUND", "ERROR_WRONG_PASSWORD", "ERROR_INVALID_CREDENTIAL" ->
-                "Invalid email or password."
+                "Invalid username/email or password."
             "ERROR_USER_DISABLED" -> "This account has been disabled."
             "ERROR_TOO_MANY_REQUESTS" -> "Too many attempts. Please wait a moment and try again."
             "ERROR_OPERATION_NOT_ALLOWED" ->
@@ -338,22 +361,30 @@ fun signUpWithEmailCredentials(
             val result = Firebase.auth.createUserWithEmailAndPassword(cleanEmail, password).await()
             val user = result.user
             if (user != null) {
-                runCatching {
-                    val profileUpdates = userProfileChangeRequest {
-                        displayName = cleanDisplay
-                    }
-                    user.updateProfile(profileUpdates).await()
-                }
-                if (db != null && isValidHandleKey(handleKey)) {
+                // AuthStateListener removes AuthScreen immediately on sign-up, cancelling `scope`.
+                // Use NonCancellable so profile displayName & usernames/{handle} always finish writing.
+                withContext(NonCancellable) {
                     runCatching {
-                        db.collection("usernames").document(handleKey).set(
-                            mapOf(
-                                "userId" to user.uid,
-                                "handle" to handleKey,
-                                "email" to cleanEmail,
-                                "updatedAt" to FieldValue.serverTimestamp(),
-                            ),
-                        ).await()
+                        val profileUpdates = userProfileChangeRequest {
+                            displayName = cleanDisplay
+                        }
+                        user.updateProfile(profileUpdates).await()
+                    }.onFailure { err ->
+                        Log.w("Auth", "Failed to set display name on sign-up: ${err.message}")
+                    }
+                    if (db != null && isValidHandleKey(handleKey)) {
+                        runCatching {
+                            db.collection("usernames").document(handleKey).set(
+                                mapOf(
+                                    "userId" to user.uid,
+                                    "handle" to handleKey,
+                                    "email" to cleanEmail,
+                                    "updatedAt" to FieldValue.serverTimestamp(),
+                                ),
+                            ).await()
+                        }.onFailure { err ->
+                            Log.w("Auth", "Failed to register username @$handleKey on sign-up: ${err.message}")
+                        }
                     }
                 }
             }

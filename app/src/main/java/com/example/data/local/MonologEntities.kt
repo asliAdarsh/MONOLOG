@@ -116,6 +116,11 @@ data class CachedMediaEntity(
     val rottenTomatoesScore: String = "",
     val metacriticScore: String = "",
     val externalRatingsHydrated: Boolean = false,
+    val trailerUrl: String = "",
+    val trailerLabel: String = "",
+    val relatedItemsJson: String = "",
+    val castMembersJson: String = "",
+    val crewMembersJson: String = "",
 )
 
 @Entity(tableName = "cached_artists")
@@ -158,6 +163,11 @@ fun CachedMediaEntity.toDomain(): com.example.data.model.MediaEntry =
         rottenTomatoesScore = rottenTomatoesScore,
         metacriticScore = metacriticScore,
         externalRatingsHydrated = externalRatingsHydrated,
+        trailerUrl = trailerUrl,
+        trailerLabel = trailerLabel,
+        relatedItems = decodeRelatedItems(relatedItemsJson),
+        castMembers = decodeCreditMembers(castMembersJson, isCrewDefault = false),
+        crewMembers = decodeCreditMembers(crewMembersJson, isCrewDefault = true),
     )
 
 fun com.example.data.model.MediaEntry.toCachedEntity(): CachedMediaEntity =
@@ -187,7 +197,100 @@ fun com.example.data.model.MediaEntry.toCachedEntity(): CachedMediaEntity =
         rottenTomatoesScore = rottenTomatoesScore,
         metacriticScore = metacriticScore,
         externalRatingsHydrated = externalRatingsHydrated,
+        trailerUrl = trailerUrl,
+        trailerLabel = trailerLabel,
+        relatedItemsJson = encodeRelatedItems(relatedItems),
+        castMembersJson = encodeCreditMembers(castMembers),
+        crewMembersJson = encodeCreditMembers(crewMembers),
     )
+
+private fun encodeRelatedItems(items: List<com.example.data.model.RelatedMediaItem>): String {
+    if (items.isEmpty()) return ""
+    return runCatching {
+        val array = org.json.JSONArray()
+        items.forEach { item ->
+            array.put(
+                org.json.JSONObject()
+                    .put("id", item.id)
+                    .put("title", item.title)
+                    .put("subtitle", item.subtitle)
+                    .put("mediaType", item.mediaType.name)
+                    .put("posterUrl", item.posterUrl)
+                    .put("releaseYear", item.releaseYear)
+                    .put("relationType", item.relationType)
+                    .put("isNavigable", item.isNavigable),
+            )
+        }
+        array.toString()
+    }.getOrDefault("")
+}
+
+private fun decodeRelatedItems(raw: String): List<com.example.data.model.RelatedMediaItem> {
+    if (raw.isBlank()) return emptyList()
+    return runCatching {
+        val array = org.json.JSONArray(raw)
+        buildList {
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                add(
+                    com.example.data.model.RelatedMediaItem(
+                        id = obj.optString("id"),
+                        title = obj.optString("title"),
+                        subtitle = obj.optString("subtitle"),
+                        mediaType = com.example.data.model.MediaType.fromLabel(obj.optString("mediaType")),
+                        posterUrl = obj.optString("posterUrl"),
+                        releaseYear = obj.optInt("releaseYear", 0),
+                        relationType = obj.optString("relationType", "Related"),
+                        isNavigable = obj.optBoolean("isNavigable", true),
+                    ),
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+}
+
+private fun encodeCreditMembers(items: List<com.example.data.model.CreditMember>): String {
+    if (items.isEmpty()) return ""
+    return runCatching {
+        val array = org.json.JSONArray()
+        items.forEach { item ->
+            array.put(
+                org.json.JSONObject()
+                    .put("artistId", item.artistId)
+                    .put("name", item.name)
+                    .put("role", item.role)
+                    .put("department", item.department)
+                    .put("profileImageUrl", item.profileImageUrl)
+                    .put("isCrew", item.isCrew),
+            )
+        }
+        array.toString()
+    }.getOrDefault("")
+}
+
+private fun decodeCreditMembers(raw: String, isCrewDefault: Boolean): List<com.example.data.model.CreditMember> {
+    if (raw.isBlank()) return emptyList()
+    return runCatching {
+        val array = org.json.JSONArray(raw)
+        buildList {
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val name = obj.optString("name")
+                if (name.isBlank()) continue
+                add(
+                    com.example.data.model.CreditMember(
+                        artistId = obj.optString("artistId"),
+                        name = name,
+                        role = obj.optString("role"),
+                        department = obj.optString("department"),
+                        profileImageUrl = obj.optString("profileImageUrl"),
+                        isCrew = obj.optBoolean("isCrew", isCrewDefault),
+                    ),
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+}
 
 fun CachedArtistEntity.toDomain(): com.example.data.model.ArtistProfile =
     com.example.data.model.ArtistProfile(

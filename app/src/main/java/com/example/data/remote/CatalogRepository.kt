@@ -145,7 +145,13 @@ class CatalogRepository(
     suspend fun ensureMediaHydrated(mediaId: String, offlineMode: Boolean) {
         if (offlineMode) return
         val existing = dao.getCachedMediaById(mediaId)
-        if (existing != null && existing.detailsHydrated) {
+        val hasRichDetails = existing != null && (
+            existing.castMembersJson.isNotBlank() ||
+                existing.crewMembersJson.isNotBlank() ||
+                existing.trailerUrl.isNotBlank() ||
+                existing.relatedItemsJson.isNotBlank()
+            )
+        if (existing != null && existing.detailsHydrated && hasRichDetails) {
             if (!existing.externalRatingsHydrated && omdbClient.isConfigured()) {
                 hydrateOmdbRatings(existing.toDomain())
             }
@@ -282,6 +288,36 @@ class CatalogRepository(
         }
         val filter = ExploreFilterState(query = clean)
         return loadCatalogPage(filter, page = 1, defaultSort = SortOrder.DEFAULT, offlineMode = false).entries
+    }
+
+    suspend fun searchPeopleAcrossSources(
+        query: String,
+        directorsOnly: Boolean,
+        offlineMode: Boolean,
+    ): List<ArtistProfile> {
+        val clean = query.trim()
+        val cached = dao.getCachedArtistsOnce().map { it.toDomain() }.filter { artist ->
+            val matchesRole = !directorsOnly ||
+                artist.primaryRole.contains("director", ignoreCase = true) ||
+                artist.primaryRole.contains("creator", ignoreCase = true)
+            val matchesQuery = clean.isBlank() ||
+                artist.name.contains(clean, ignoreCase = true) ||
+                artist.primaryRole.contains(clean, ignoreCase = true)
+            matchesRole && matchesQuery
+        }
+        if (offlineMode || clean.length < 2) return cached.take(40)
+        return coroutineScope {
+            val tmdbDef = async { tmdbClient.searchPeople(clean, directorsOnly) }
+            val aniDef = async { aniListClient.searchStaff(clean, directorsOnly) }
+            val remote = tmdbDef.await().getOrNull().orEmpty() + aniDef.await().getOrNull().orEmpty()
+            val merged = (remote + cached).distinctBy { it.id }
+            if (remote.isNotEmpty()) {
+                val existingIds = dao.getCachedArtistsOnce().map { it.artistId }.toSet()
+                val newOnes = remote.filter { it.id !in existingIds }.map { it.toCachedEntity() }
+                if (newOnes.isNotEmpty()) dao.upsertCachedArtists(newOnes)
+            }
+            merged.take(40)
+        }
     }
 
     suspend fun resolveAiSuggestions(

@@ -1,9 +1,11 @@
 package com.example.data.remote
 
 import com.example.data.model.ArtistProfile
+import com.example.data.model.CreditMember
 import com.example.data.model.ExploreFilterState
 import com.example.data.model.MediaEntry
 import com.example.data.model.MediaType
+import com.example.data.model.RelatedMediaItem
 import com.example.data.model.SortOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -286,7 +288,22 @@ class AniListAndJikanClient(
                     studios(isMain: true) { nodes { name } }
                     tags { name rank }
                     externalLinks { site }
-                    staff(perPage: 6, sort: [RELEVANCE]) {
+                    trailer { id site }
+                    relations {
+                      edges {
+                        relationType
+                        node {
+                          id
+                          type
+                          title { english romaji }
+                          seasonYear
+                          averageScore
+                          genres
+                          coverImage { extraLarge large }
+                        }
+                      }
+                    }
+                    staff(perPage: 25, sort: [RELEVANCE]) {
                       edges {
                         role
                         node {
@@ -296,7 +313,7 @@ class AniListAndJikanClient(
                         }
                       }
                     }
-                    recommendations(perPage: 6, sort: [RATING_DESC]) {
+                    recommendations(perPage: 10, sort: [RATING_DESC]) {
                       nodes {
                         mediaRecommendation {
                           id
@@ -320,6 +337,8 @@ class AniListAndJikanClient(
             val base = parseAniListSummary(obj)
             val entryId = base.id
             val artists = mutableListOf<ArtistProfile>()
+            val crewMembers = mutableListOf<CreditMember>()
+            val castMembers = mutableListOf<CreditMember>()
             var primaryCreator = base.director
 
             val staffEdges = obj.optJSONObject("staff")?.optJSONArray("edges") ?: JSONArray()
@@ -329,29 +348,82 @@ class AniListAndJikanClient(
                 val sid = node.optLong("id", 0L)
                 val name = node.optJSONObject("name")?.optString("full").orEmpty()
                 val role = edge.optString("role").ifBlank { "Staff" }
+                val img = node.optJSONObject("image")?.optString("large").orEmpty()
                 if (sid > 0L && name.isNotBlank()) {
                     if (i == 0 && base.director.isBlank()) {
                         primaryCreator = name
                     }
-                    artists.add(
-                        ArtistProfile(
-                            id = "ani_s_$sid",
-                            name = name,
-                            primaryRole = role,
-                            biography = "Tap to load full AniList biography & credits.",
-                            credits = listOf(entryId),
-                            profileImageUrl = node.optJSONObject("image")?.optString("large").orEmpty(),
-                        ),
+                    val artistId = "ani_s_$sid"
+                    val isVoice = role.contains("voice", ignoreCase = true) || role.contains("actor", ignoreCase = true)
+                    val member = CreditMember(
+                        artistId = artistId,
+                        name = name,
+                        role = role,
+                        department = if (isVoice) "Voice Cast" else "Staff",
+                        profileImageUrl = img,
+                        isCrew = !isVoice,
                     )
+                    if (isVoice) castMembers.add(member) else crewMembers.add(member)
+                    if (artists.none { it.id == artistId }) {
+                        artists.add(
+                            ArtistProfile(
+                                id = artistId,
+                                name = name,
+                                primaryRole = role,
+                                biography = "Tap to load full AniList biography & credits.",
+                                credits = listOf(entryId),
+                                profileImageUrl = img,
+                            ),
+                        )
+                    }
                 }
             }
 
+            val trailerObj = obj.optJSONObject("trailer")
+            val trailerSite = trailerObj?.optString("site").orEmpty()
+            val trailerKey = trailerObj?.optString("id").orEmpty().trim()
+            val trailerUrl = if (trailerSite.equals("youtube", ignoreCase = true) && trailerKey.matches(Regex("^[a-zA-Z0-9_-]{6,20}$"))) {
+                "https://www.youtube.com/watch?v=$trailerKey"
+            } else ""
+
+            val relatedEntries = mutableListOf<MediaEntry>()
+            val relatedItems = mutableListOf<RelatedMediaItem>()
+            val relEdges = obj.optJSONObject("relations")?.optJSONArray("edges") ?: JSONArray()
+            for (i in 0 until relEdges.length()) {
+                val edge = relEdges.optJSONObject(i) ?: continue
+                val node = edge.optJSONObject("node") ?: continue
+                if (node.optString("type", "ANIME") != "ANIME") continue
+                val parsed = parseAniListSummary(node)
+                val relLabel = edge.optString("relationType")
+                    .replace("_", " ")
+                    .lowercase()
+                    .replaceFirstChar { it.uppercase() }
+                    .ifBlank { "Related" }
+                relatedEntries.add(parsed)
+                relatedItems.add(
+                    RelatedMediaItem(
+                        id = parsed.id,
+                        title = parsed.title,
+                        subtitle = listOfNotNull(parsed.releaseYear.takeIf { it > 0 }?.toString(), relLabel).joinToString(" · "),
+                        mediaType = MediaType.ANIME,
+                        posterUrl = parsed.posterUrl,
+                        releaseYear = parsed.releaseYear,
+                        relationType = relLabel,
+                        isNavigable = true,
+                    ),
+                )
+            }
+
+            val relatedIds = relatedItems.map { it.id }.toSet()
             val recNodes = obj.optJSONObject("recommendations")?.optJSONArray("nodes") ?: JSONArray()
             val similarEntries = buildList {
                 for (i in 0 until recNodes.length()) {
                     val rec = recNodes.optJSONObject(i)?.optJSONObject("mediaRecommendation") ?: continue
                     if (rec.optString("type", "ANIME") != "ANIME") continue
-                    add(parseAniListSummary(rec))
+                    val parsed = parseAniListSummary(rec)
+                    if (parsed.id !in relatedIds && parsed.id != entryId) {
+                        add(parsed)
+                    }
                 }
             }
 
@@ -360,8 +432,61 @@ class AniListAndJikanClient(
                 castIds = artists.map { it.id },
                 similarIds = similarEntries.map { it.id },
                 detailsHydrated = true,
+                trailerUrl = trailerUrl,
+                trailerLabel = if (trailerUrl.isNotBlank()) "Official Trailer" else "",
+                relatedItems = relatedItems,
+                castMembers = castMembers,
+                crewMembers = crewMembers,
             )
-            Result.success(HydratedMediaResult(hydrated, artists, similarEntries))
+            Result.success(HydratedMediaResult(hydrated, artists, relatedEntries + similarEntries))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun searchStaff(query: String, directorsOnly: Boolean = false): Result<List<ArtistProfile>> = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.length < 2) return@withContext Result.success(emptyList())
+        try {
+            val gql = """
+                query (${'$'}search: String) {
+                  Page(page: 1, perPage: 12) {
+                    staff(search: ${'$'}search, sort: [SEARCH_MATCH]) {
+                      id
+                      name { full }
+                      primaryOccupations
+                      image { large }
+                    }
+                  }
+                }
+            """.trimIndent()
+            val root = executeGraphQl(gql, JSONObject().put("search", clean))
+            val arr = root.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("staff") ?: JSONArray()
+            val list = buildList {
+                for (i in 0 until arr.length()) {
+                    val s = arr.optJSONObject(i) ?: continue
+                    val sid = s.optLong("id", 0L)
+                    val name = s.optJSONObject("name")?.optString("full").orEmpty().trim()
+                    if (sid <= 0L || name.isBlank()) continue
+                    val occArr = s.optJSONArray("primaryOccupations")
+                    val role = occArr?.optString(0)?.takeIf { it.isNotBlank() } ?: "Anime Creator"
+                    if (directorsOnly && !role.contains("director", ignoreCase = true) && !role.contains("creator", ignoreCase = true)) {
+                        continue
+                    }
+                    add(
+                        ArtistProfile(
+                            id = "ani_s_$sid",
+                            name = name,
+                            primaryRole = role,
+                            biography = "Tap to load full AniList profile.",
+                            credits = emptyList(),
+                            profileImageUrl = s.optJSONObject("image")?.optString("large").orEmpty(),
+                            detailsHydrated = false,
+                        ),
+                    )
+                }
+            }
+            Result.success(list)
         } catch (e: Exception) {
             Result.failure(e)
         }

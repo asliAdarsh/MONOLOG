@@ -27,6 +27,8 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -57,10 +59,16 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.data.model.ArtistProfile
+import com.example.data.model.CreditMember
 import com.example.data.model.MediaEntry
 import com.example.data.model.PlaylistCollection
 import com.example.data.model.PublicReviewItem
@@ -91,20 +99,25 @@ fun TitleDetailSheet(
     onSelectSimilar: (String) -> Unit,
 ) {
     val ext = LocalMonologColors.current
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     BackHandler(onBack = onDismiss)
 
     var selectedRating by remember(entry.id, state?.rating) { mutableStateOf(state?.rating) }
     var reviewText by remember(entry.id, state?.reviewText) { mutableStateOf(state?.reviewText.orEmpty()) }
+    var isEditingReview by remember(entry.id) { mutableStateOf(false) }
+    var showAllCast by remember(entry.id) { mutableStateOf(false) }
+    var showAllCrew by remember(entry.id) { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
     var showNewPlaylistRow by remember { mutableStateOf(false) }
 
-    val similarEntries = remember(entry.id, entry.similarIds, mediaById) {
-        val explicit = entry.similarIds.mapNotNull { mediaById[it] }
+    val relatedIds = remember(entry.relatedItems) { entry.relatedItems.map { it.id }.toSet() }
+    val similarEntries = remember(entry.id, entry.similarIds, mediaById, relatedIds) {
+        val explicit = entry.similarIds.mapNotNull { mediaById[it] }.filter { it.id !in relatedIds && it.id != entry.id }
         if (explicit.isNotEmpty()) explicit
         else mediaById.values
-            .filter { it.id != entry.id && it.genres.intersect(entry.genres.toSet()).isNotEmpty() }
-            .take(5)
+            .filter { it.id != entry.id && it.id !in relatedIds && it.genres.intersect(entry.genres.toSet()).isNotEmpty() }
+            .take(8)
     }
 
     val matchingReviews = remember(communityReviews, entry.id) {
@@ -180,6 +193,28 @@ fun TitleDetailSheet(
 
             if (!entry.detailsHydrated) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
+            if (isSafeYouTubeTrailerUrl(entry.trailerUrl)) {
+                Button(
+                    onClick = { openYouTubeTrailer(context, entry.trailerUrl) },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("watch_trailer_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = if (entry.trailerLabel.isNotBlank()) "Watch Trailer · ${entry.trailerLabel}" else "Watch Trailer on YouTube",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                }
             }
 
             // External Platform Ratings Strip (TMDB/AniList, IMDb, Rotten Tomatoes, Metacritic)
@@ -360,63 +395,146 @@ fun TitleDetailSheet(
 
             HorizontalDivider(color = ext.hairlineBorder)
 
-            // Personal Rating & Review Editor (Only Reviews on film pages — no Comments!)
+            // Personal Rating & Review (Read-only card/placeholder by default with Edit / Write Review button)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "YOUR RATING & REVIEW",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = ext.mutedText,
-                )
                 Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    (1..10).forEach { score ->
-                        val chosen = selectedRating == score
-                        FilterChip(
-                            selected = chosen,
-                            onClick = { selectedRating = if (chosen) null else score },
-                            label = { Text("$score") },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                            ),
-                            modifier = Modifier.testTag("rating_score_$score"),
-                        )
+                    Text(
+                        text = "YOUR RATING & REVIEW",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ext.mutedText,
+                    )
+                    if (!isEditingReview) {
+                        val hasExisting = state?.rating != null || !state?.reviewText.isNullOrBlank()
+                        OutlinedButton(
+                            onClick = {
+                                selectedRating = state?.rating
+                                reviewText = state?.reviewText.orEmpty()
+                                isEditingReview = true
+                            },
+                            modifier = Modifier.testTag("edit_review_button"),
+                        ) {
+                            Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = if (hasExisting) "Edit" else "Write Review",
+                                modifier = Modifier.padding(start = 6.dp),
+                            )
+                        }
                     }
                 }
 
-                OutlinedTextField(
-                    value = reviewText,
-                    onValueChange = { reviewText = it },
-                    label = { Text("Write a review (published to Explore → Reviews)") },
-                    minLines = 3,
-                    maxLines = 6,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("review_editor_input"),
-                )
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Button(
-                        onClick = { onSaveReview(selectedRating, reviewText) },
-                        modifier = Modifier.testTag("save_review_button"),
+                if (!isEditingReview) {
+                    val savedRating = state?.rating
+                    val savedText = state?.reviewText.orEmpty()
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ext.elevatedSurface,
+                        border = BorderStroke(1.dp, ext.hairlineBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                selectedRating = state?.rating
+                                reviewText = state?.reviewText.orEmpty()
+                                isEditingReview = true
+                            }
+                            .testTag("review_placeholder_card"),
                     ) {
-                        Text("Save Review")
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (savedRating != null || savedText.isNotBlank()) {
+                                if (savedRating != null) {
+                                    HairlineBadge(text = "★ $savedRating / 10", filled = true)
+                                }
+                                Text(
+                                    text = savedText.ifBlank { "Rated $savedRating/10 — tap Edit to add written thoughts." },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            } else {
+                                Text(
+                                    text = "No review yet",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "Tap Write Review to rate this title and share your thoughts in Explore → Reviews.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ext.mutedText,
+                                )
+                            }
+                        }
                     }
-                    if (state?.rating != null || !state?.reviewText.isNullOrBlank()) {
+                } else {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        (1..10).forEach { score ->
+                            val chosen = selectedRating == score
+                            FilterChip(
+                                selected = chosen,
+                                onClick = { selectedRating = if (chosen) null else score },
+                                label = { Text("$score") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
+                                modifier = Modifier.testTag("rating_score_$score"),
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = reviewText,
+                        onValueChange = { reviewText = it },
+                        label = { Text("Write a review (published to Explore → Reviews)") },
+                        minLines = 3,
+                        maxLines = 6,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("review_editor_input"),
+                    )
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button(
+                            onClick = {
+                                onSaveReview(selectedRating, reviewText)
+                                isEditingReview = false
+                            },
+                            modifier = Modifier.testTag("save_review_button"),
+                        ) {
+                            Text("Save")
+                        }
                         OutlinedButton(
                             onClick = {
-                                selectedRating = null
-                                reviewText = ""
-                                onDeleteReview()
+                                selectedRating = state?.rating
+                                reviewText = state?.reviewText.orEmpty()
+                                isEditingReview = false
                             },
+                            modifier = Modifier.testTag("cancel_review_button"),
                         ) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text("Delete", modifier = Modifier.padding(start = 4.dp))
+                            Text("Cancel")
+                        }
+                        if (state?.rating != null || !state?.reviewText.isNullOrBlank()) {
+                            TextButton(
+                                onClick = {
+                                    selectedRating = null
+                                    reviewText = ""
+                                    isEditingReview = false
+                                    onDeleteReview()
+                                },
+                            ) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Text("Delete", modifier = Modifier.padding(start = 4.dp))
+                            }
                         }
                     }
                 }
@@ -484,37 +602,138 @@ fun TitleDetailSheet(
                 }
             }
 
-            // Clickable Cast & Crew Strip
-            val castProfiles = remember(entry.id, entry.castIds, artistById) {
-                entry.castIds.mapNotNull { artistById[it] }
+            // Full Grouped Cast & Crew Lists
+            val resolvedCast = remember(entry.id, entry.castMembers, entry.castIds, artistById) {
+                if (entry.castMembers.isNotEmpty()) {
+                    entry.castMembers
+                } else {
+                    entry.castIds.mapNotNull { artistById[it] }
+                        .filterNot { it.primaryRole.contains("director", ignoreCase = true) || it.primaryRole.contains("creator", ignoreCase = true) }
+                        .map { CreditMember(it.id, it.name, it.primaryRole, "Cast", it.profileImageUrl, isCrew = false) }
+                }
             }
-            if (castProfiles.isNotEmpty()) {
+            val resolvedCrew = remember(entry.id, entry.crewMembers, entry.castIds, artistById) {
+                if (entry.crewMembers.isNotEmpty()) {
+                    entry.crewMembers
+                } else {
+                    entry.castIds.mapNotNull { artistById[it] }
+                        .filter { it.primaryRole.contains("director", ignoreCase = true) || it.primaryRole.contains("creator", ignoreCase = true) }
+                        .map { CreditMember(it.id, it.name, it.primaryRole, "Crew", it.profileImageUrl, isCrew = true) }
+                }
+            }
+
+            if (resolvedCast.isNotEmpty() || resolvedCrew.isNotEmpty()) {
+                HorizontalDivider(color = ext.hairlineBorder)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (resolvedCast.isNotEmpty()) {
+                        val visibleCast = if (showAllCast) resolvedCast else resolvedCast.take(8)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("CAST (${resolvedCast.size})", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
+                            if (resolvedCast.size > 8) {
+                                TextButton(onClick = { showAllCast = !showAllCast }) {
+                                    Text(if (showAllCast) "Show Less" else "Show All")
+                                }
+                            }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            visibleCast.forEachIndexed { idx, member ->
+                                CreditMemberRow(
+                                    member = member,
+                                    onClick = { if (member.artistId.isNotBlank()) onOpenArtist(member.artistId) },
+                                    modifier = Modifier.testTag("cast_member_${idx}_${member.artistId}"),
+                                )
+                            }
+                        }
+                    }
+
+                    if (resolvedCrew.isNotEmpty()) {
+                        val visibleCrew = if (showAllCrew) resolvedCrew else resolvedCrew.take(8)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("CREW (${resolvedCrew.size})", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
+                            if (resolvedCrew.size > 8) {
+                                TextButton(onClick = { showAllCrew = !showAllCrew }) {
+                                    Text(if (showAllCrew) "Show Less" else "Show All")
+                                }
+                            }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            visibleCrew.forEachIndexed { idx, member ->
+                                CreditMemberRow(
+                                    member = member,
+                                    onClick = { if (member.artistId.isNotBlank()) onOpenArtist(member.artistId) },
+                                    modifier = Modifier.testTag("crew_member_${idx}_${member.artistId}"),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Related Films / Seasons / Franchise (Distinct from Similar Titles)
+            if (entry.relatedItems.isNotEmpty()) {
                 HorizontalDivider(color = ext.hairlineBorder)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "CAST & CREW",
+                        text = "RELATED FILMS & SEASONS",
                         style = MaterialTheme.typography.labelMedium,
                         color = ext.mutedText,
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(castProfiles, key = { it.id }) { artist ->
+                        items(entry.relatedItems, key = { it.id }) { rel ->
                             Surface(
                                 modifier = Modifier
-                                    .clickable { onOpenArtist(artist.id) }
-                                    .testTag("artist_chip_${artist.id}"),
+                                    .width(136.dp)
+                                    .then(
+                                        if (rel.isNavigable) Modifier.clickable { onSelectSimilar(rel.id) }
+                                        else Modifier,
+                                    )
+                                    .testTag("related_item_${rel.id}"),
                                 shape = RoundedCornerShape(10.dp),
                                 color = ext.elevatedSurface,
                                 border = BorderStroke(1.dp, ext.hairlineBorder),
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    MonogramAvatar(name = artist.name, imageUrl = artist.profileImageUrl, size = 36.dp)
-                                    Column {
-                                        Text(artist.name, style = MaterialTheme.typography.titleSmall)
-                                        Text(artist.primaryRole, style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
+                                Column {
+                                    if (rel.posterUrl.isNotBlank()) {
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(context)
+                                                .data(rel.posterUrl)
+                                                .crossfade(true)
+                                                .build(),
+                                            contentDescription = rel.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .aspectRatio(0.72f),
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier.padding(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        HairlineBadge(text = rel.relationType.uppercase())
+                                        Text(
+                                            text = rel.title,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (rel.subtitle.isNotBlank()) {
+                                            Text(
+                                                text = rel.subtitle,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = ext.mutedText,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -528,7 +747,7 @@ fun TitleDetailSheet(
                 HorizontalDivider(color = ext.hairlineBorder)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "SIMILAR TITLES",
+                        text = "SIMILAR FILMS & SHOWS",
                         style = MaterialTheme.typography.labelMedium,
                         color = ext.mutedText,
                     )
@@ -550,12 +769,22 @@ fun TitleDetailSheet(
                                             .fillMaxWidth()
                                             .aspectRatio(0.75f),
                                     )
-                                    Text(
-                                        text = "${sim.mediaType.label} · ${sim.releaseYear}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = ext.mutedText,
+                                    Column(
                                         modifier = Modifier.padding(8.dp),
-                                    )
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = sim.title,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = listOfNotNull(sim.mediaType.label, sim.releaseYear.takeIf { it > 0 }?.toString()).joinToString(" · "),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ext.mutedText,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -564,6 +793,51 @@ fun TitleDetailSheet(
             }
 
             Spacer(modifier = Modifier.height(28.dp))
+        }
+    }
+}
+
+@Composable
+private fun CreditMemberRow(
+    member: CreditMember,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val ext = LocalMonologColors.current
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (member.artistId.isNotBlank()) Modifier.clickable(onClick = onClick) else Modifier),
+        shape = RoundedCornerShape(10.dp),
+        color = ext.elevatedSurface,
+        border = BorderStroke(1.dp, ext.hairlineBorder),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            MonogramAvatar(name = member.name, imageUrl = member.profileImageUrl, size = 38.dp)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = member.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (member.role.isNotBlank()) {
+                    Text(
+                        text = member.role,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.mutedText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (member.artistId.isNotBlank()) {
+                HairlineBadge(text = if (member.isCrew) "CREW" else "CAST")
+            }
         }
     }
 }

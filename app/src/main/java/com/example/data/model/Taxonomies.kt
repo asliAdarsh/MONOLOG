@@ -18,6 +18,138 @@ enum class ExploreSectionTab(val label: String) {
     REVIEWS("Reviews"),
 }
 
+enum class SearchHubMode(val label: String) {
+    SEARCH("Search"),
+    AI_SEARCH("AI Search"),
+}
+
+enum class SearchCategoryTab(val label: String) {
+    FILMS("Films"),
+    REVIEWS("Reviews"),
+    COLLECTIONS("Collections"),
+    CAST_CREW("Cast & Crew"),
+    DIRECTORS("Directors"),
+    USERS("Users"),
+}
+
+enum class OpenCodePlan(
+    val label: String,
+    val shortLabel: String,
+    val baseUrl: String,
+    val description: String,
+    val curatedModels: List<String>,
+) {
+    ZEN(
+        label = "OpenCode Zen",
+        shortLabel = "Zen",
+        baseUrl = "https://opencode.ai/zen/v1",
+        description = "Pay-as-you-go curated gateway",
+        curatedModels = listOf(
+            "gpt-5-nano",
+            "gpt-4o-mini",
+            "claude-sonnet-4",
+            "gemini-2.5-flash",
+            "deepseek-chat",
+        ),
+    ),
+    GO(
+        label = "OpenCode Go",
+        shortLabel = "Go",
+        baseUrl = "https://opencode.ai/zen/go/v1",
+        description = "Subscription open-weight models",
+        curatedModels = listOf(
+            "glm-5",
+            "kimi-k2.5",
+            "deepseek-chat",
+            "minimax-m2.5",
+            "qwen3-coder",
+        ),
+    );
+
+    companion object {
+        fun fromName(raw: String?): OpenCodePlan =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: ZEN
+    }
+}
+
+enum class ByokProvider(
+    val label: String,
+    val shortLabel: String,
+    val defaultBaseUrl: String,
+    val curatedModels: List<String>,
+    val keyHint: String,
+    val requiresKey: Boolean = true,
+) {
+    BUILT_IN(
+        label = "Built-in AI (Firebase)",
+        shortLabel = "Built-in",
+        defaultBaseUrl = "",
+        curatedModels = listOf("gemini-2.5-flash"),
+        keyHint = "Uses built-in app AI with no API key required.",
+        requiresKey = false,
+    ),
+    OPENAI(
+        label = "OpenAI",
+        shortLabel = "OpenAI",
+        defaultBaseUrl = "https://api.openai.com/v1",
+        curatedModels = listOf("gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1"),
+        keyHint = "sk-...",
+    ),
+    ANTHROPIC(
+        label = "Anthropic (Claude)",
+        shortLabel = "Anthropic",
+        defaultBaseUrl = "https://api.anthropic.com/v1",
+        curatedModels = listOf("claude-3-5-haiku-latest", "claude-3-5-sonnet-latest", "claude-3-7-sonnet-latest"),
+        keyHint = "sk-ant-...",
+    ),
+    GEMINI(
+        label = "Google Gemini (Key)",
+        shortLabel = "Gemini",
+        defaultBaseUrl = "https://generativelanguage.googleapis.com/v1beta",
+        curatedModels = listOf("gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-pro"),
+        keyHint = "AIza...",
+    ),
+    OPENROUTER(
+        label = "OpenRouter",
+        shortLabel = "OpenRouter",
+        defaultBaseUrl = "https://openrouter.ai/api/v1",
+        curatedModels = listOf("openai/gpt-4o-mini", "anthropic/claude-3.5-sonnet", "google/gemini-2.5-flash", "deepseek/deepseek-chat"),
+        keyHint = "sk-or-...",
+    ),
+    OPENCODE(
+        label = "OpenCode (Zen & Go)",
+        shortLabel = "OpenCode",
+        defaultBaseUrl = "https://opencode.ai/zen/v1",
+        curatedModels = OpenCodePlan.ZEN.curatedModels,
+        keyHint = "sk-...",
+    ),
+    DEEPSEEK(
+        label = "DeepSeek",
+        shortLabel = "DeepSeek",
+        defaultBaseUrl = "https://api.deepseek.com/v1",
+        curatedModels = listOf("deepseek-chat", "deepseek-reasoner"),
+        keyHint = "sk-...",
+    ),
+    CUSTOM(
+        label = "Custom OpenAI-Compatible",
+        shortLabel = "Custom",
+        defaultBaseUrl = "",
+        curatedModels = emptyList(),
+        keyHint = "Bearer token / API key",
+    );
+
+    fun effectiveBaseUrl(openCodePlan: OpenCodePlan = OpenCodePlan.ZEN): String =
+        if (this == OPENCODE) openCodePlan.baseUrl else defaultBaseUrl
+
+    fun effectiveCuratedModels(openCodePlan: OpenCodePlan = OpenCodePlan.ZEN): List<String> =
+        if (this == OPENCODE) openCodePlan.curatedModels else curatedModels
+
+    companion object {
+        fun fromName(raw: String?): ByokProvider =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: BUILT_IN
+    }
+}
+
 enum class PostMediaType(val label: String) {
     NONE("Text"),
     IMAGE("Image"),

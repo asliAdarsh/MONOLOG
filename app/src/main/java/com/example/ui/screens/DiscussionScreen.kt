@@ -10,8 +10,10 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.GifBox
@@ -52,6 +55,8 @@ import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -96,8 +101,8 @@ import com.example.data.model.MediaEntry
 import com.example.data.model.MediaType
 import com.example.data.model.PostMediaType
 import com.example.data.model.UserPreferences
+import com.example.data.remote.CloudinaryUploader
 import com.example.data.remote.GiphyGif
-import com.example.data.remote.MediaEncodingHelper
 import com.example.data.remote.isSafeHttpsUrl
 import com.example.ui.components.HairlineBadge
 import com.example.ui.components.MonogramAvatar
@@ -130,6 +135,7 @@ fun DiscussionScreen(
     onSelectThread: (String?) -> Unit,
     onSearchTitlesForPicker: (String) -> Unit,
     onCreateDiscussion: (mediaId: String, title: String, body: String, hasSpoiler: Boolean, mediaType: PostMediaType, mediaUrl: String) -> Unit,
+    onUpdatePost: (thread: DiscussionThread, newTitle: String, newBody: String, hasSpoiler: Boolean, mediaType: PostMediaType, mediaUrl: String) -> Unit = { _, _, _, _, _, _ -> },
     onDeletePost: (String) -> Unit,
     onToggleUpvote: (DiscussionThread) -> Unit,
     onAddReply: (mediaId: String, discussionId: String, parentId: String?, body: String, hasSpoiler: Boolean, gifUrl: String) -> Unit,
@@ -142,6 +148,7 @@ fun DiscussionScreen(
 ) {
     val ext = LocalMonologColors.current
     var showNewThreadDialog by remember { mutableStateOf(false) }
+    var editingPost by remember { mutableStateOf<DiscussionThread?>(null) }
     var playingVideoUrl by remember { mutableStateOf<String?>(null) }
 
     val filteredThreads = remember(discussions, query, selectedMediaType, sortMode, mediaById) {
@@ -272,13 +279,14 @@ fun DiscussionScreen(
                         RedditPostCard(
                             thread = thread,
                             mediaTitle = titleLabel,
-                            canDelete = thread.authorId == currentUserId,
+                            isOwner = thread.authorId == currentUserId,
                             blurSpoilers = prefs.blurSpoilers,
                             onOpenThread = { onSelectThread(thread.id) },
                             onOpenMedia = { onOpenMediaDetail(thread.mediaId) },
                             onOpenAuthor = { if (thread.authorId.isNotBlank()) onOpenPublicProfile(thread.authorId) },
                             onUpvote = { onToggleUpvote(thread) },
                             onPlayVideo = { url -> playingVideoUrl = url },
+                            onEdit = { editingPost = thread },
                             onDelete = { onDeletePost(thread.id) },
                         )
                     }
@@ -304,15 +312,25 @@ fun DiscussionScreen(
         }
     }
 
-    if (showNewThreadDialog) {
+    if (showNewThreadDialog || editingPost != null) {
+        val currentEdit = editingPost
         NewRedditPostDialog(
             catalog = catalog,
             pickerResults = pickerResults,
+            editingPost = currentEdit,
             onSearchTitles = onSearchTitlesForPicker,
-            onDismiss = { showNewThreadDialog = false },
-            onPublish = { mediaId, title, body, spoiler, attachmentType, attachmentUrl ->
-                onCreateDiscussion(mediaId, title, body, spoiler, attachmentType, attachmentUrl)
+            onDismiss = {
                 showNewThreadDialog = false
+                editingPost = null
+            },
+            onPublish = { mediaId, title, body, spoiler, attachmentType, attachmentUrl ->
+                if (currentEdit != null) {
+                    onUpdatePost(currentEdit, title, body, spoiler, attachmentType, attachmentUrl)
+                } else {
+                    onCreateDiscussion(mediaId, title, body, spoiler, attachmentType, attachmentUrl)
+                }
+                showNewThreadDialog = false
+                editingPost = null
             },
         )
     }
@@ -352,33 +370,42 @@ fun DiscussionScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RedditPostCard(
     thread: DiscussionThread,
     mediaTitle: String,
-    canDelete: Boolean,
+    isOwner: Boolean,
     blurSpoilers: Boolean,
     onOpenThread: () -> Unit,
     onOpenMedia: () -> Unit,
     onOpenAuthor: () -> Unit,
     onUpvote: () -> Unit,
     onPlayVideo: (String) -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val ext = LocalMonologColors.current
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpenThread)
-            .testTag("discussion_card_${thread.id}"),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, ext.hairlineBorder),
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+    var showLongPressMenu by remember { mutableStateOf(false) }
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .combinedClickable(
+                    onClick = onOpenThread,
+                    onLongClick = { showLongPressMenu = true },
+                )
+                .testTag("discussion_card_${thread.id}"),
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, ext.hairlineBorder),
         ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
             // Movie/Show flair chip + spoiler badge
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -436,14 +463,30 @@ private fun RedditPostCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (canDelete) {
-                    IconButton(onClick = onDelete) {
-                        Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
-                            contentDescription = "Delete post",
-                            modifier = Modifier.size(18.dp),
-                            tint = ext.mutedText,
-                        )
+                if (isOwner) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onEdit,
+                            modifier = Modifier.testTag("edit_post_button_${thread.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Edit,
+                                contentDescription = "Edit post",
+                                modifier = Modifier.size(18.dp),
+                                tint = ext.mutedText,
+                            )
+                        }
+                        IconButton(
+                            onClick = onDelete,
+                            modifier = Modifier.testTag("delete_post_button_${thread.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = "Delete post",
+                                modifier = Modifier.size(18.dp),
+                                tint = ext.mutedText,
+                            )
+                        }
                     }
                 }
             }
@@ -528,6 +571,51 @@ private fun RedditPostCard(
                     }
                 }
             }
+            }
+        }
+
+        DropdownMenu(
+            expanded = showLongPressMenu,
+            onDismissRequest = { showLongPressMenu = false },
+            modifier = Modifier.testTag("post_long_press_menu_${thread.id}"),
+        ) {
+            DropdownMenuItem(
+                text = { Text("Open Thread") },
+                onClick = {
+                    showLongPressMenu = false
+                    onOpenThread()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(if (thread.upvotedByUser) "Remove Upvote" else "Upvote Post") },
+                onClick = {
+                    showLongPressMenu = false
+                    onUpvote()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Open Title") },
+                onClick = {
+                    showLongPressMenu = false
+                    onOpenMedia()
+                },
+            )
+            if (isOwner) {
+                DropdownMenuItem(
+                    text = { Text("Edit Post") },
+                    onClick = {
+                        showLongPressMenu = false
+                        onEdit()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Delete Post", color = MaterialTheme.colorScheme.error) },
+                    onClick = {
+                        showLongPressMenu = false
+                        onDelete()
+                    },
+                )
+            }
         }
     }
 }
@@ -610,6 +698,7 @@ private fun PostMediaAttachmentView(
 private fun NewRedditPostDialog(
     catalog: List<MediaEntry>,
     pickerResults: List<MediaEntry>,
+    editingPost: DiscussionThread? = null,
     onSearchTitles: (String) -> Unit,
     onDismiss: () -> Unit,
     onPublish: (mediaId: String, title: String, body: String, hasSpoiler: Boolean, mediaType: PostMediaType, mediaUrl: String) -> Unit,
@@ -617,18 +706,24 @@ private fun NewRedditPostDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val ext = LocalMonologColors.current
+    val isEditing = editingPost != null
 
     var pickerQuery by remember { mutableStateOf("") }
-    var selectedMedia by remember { mutableStateOf<MediaEntry?>(null) }
-    var title by remember { mutableStateOf("") }
-    var body by remember { mutableStateOf("") }
-    var hasSpoiler by remember { mutableStateOf(false) }
+    var selectedMedia by remember(editingPost?.id) {
+        mutableStateOf(
+            if (editingPost != null) catalog.firstOrNull { it.id == editingPost.mediaId } else null,
+        )
+    }
+    var title by remember(editingPost?.id) { mutableStateOf(editingPost?.title.orEmpty()) }
+    var body by remember(editingPost?.id) { mutableStateOf(editingPost?.body.orEmpty()) }
+    var hasSpoiler by remember(editingPost?.id) { mutableStateOf(editingPost?.hasSpoiler ?: false) }
 
-    var attachmentType by remember { mutableStateOf(PostMediaType.NONE) }
-    var attachmentUrl by remember { mutableStateOf("") }
+    var attachmentType by remember(editingPost?.id) { mutableStateOf(editingPost?.mediaAttachmentType ?: PostMediaType.NONE) }
+    var attachmentUrl by remember(editingPost?.id) { mutableStateOf(editingPost?.mediaAttachmentUrl.orEmpty()) }
     var showUrlInput by remember { mutableStateOf(false) }
     var urlDraft by remember { mutableStateOf("") }
     var mediaStatusNote by remember { mutableStateOf<String?>(null) }
+    var mediaIsError by remember { mutableStateOf(false) }
     var isCompressing by remember { mutableStateOf(false) }
 
     val imagePicker = rememberLauncherForActivityResult(
@@ -636,16 +731,24 @@ private fun NewRedditPostDialog(
     ) { uri ->
         if (uri != null) {
             isCompressing = true
-            mediaStatusNote = null
+            mediaIsError = false
+            mediaStatusNote = "Uploading image..."
             scope.launch {
-                MediaEncodingHelper.compressImageToDataUrl(context, uri).fold(
-                    onSuccess = { dataUrl ->
+                CloudinaryUploader.uploadImage(
+                    context = context,
+                    uri = uri,
+                    folder = CloudinaryUploader.FOLDER_POSTS,
+                    maxDimension = 1280,
+                ).fold(
+                    onSuccess = { secureUrl ->
                         attachmentType = PostMediaType.IMAGE
-                        attachmentUrl = dataUrl
-                        mediaStatusNote = "Image attached (synced to community feed)"
+                        attachmentUrl = secureUrl
+                        mediaIsError = false
+                        mediaStatusNote = "Image uploaded to Cloudinary"
                     },
                     onFailure = { err ->
-                        mediaStatusNote = err.localizedMessage ?: "Could not load image."
+                        mediaIsError = true
+                        mediaStatusNote = err.localizedMessage ?: "Could not upload image."
                     },
                 )
                 isCompressing = false
@@ -680,7 +783,7 @@ private fun NewRedditPostDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Create Post") },
+        title = { Text(if (isEditing) "Edit Post" else "Create Post") },
         text = {
             Column(
                 modifier = Modifier
@@ -689,13 +792,31 @@ private fun NewRedditPostDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "1. Select Movie, TV Show, or Anime (Required)",
+                    text = if (isEditing) "Linked Title" else "1. Select Movie, TV Show, or Anime (Required)",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
 
                 val chosen = selectedMedia
-                if (chosen != null) {
+                if (isEditing && editingPost != null) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ext.elevatedSurface,
+                        border = BorderStroke(1.dp, ext.hairlineBorder),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            HairlineBadge(text = editingPost.mediaType.label.uppercase(), filled = true)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = editingPost.mediaTitle.ifBlank { chosen?.title ?: "Selected Title" },
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                } else if (chosen != null) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = ext.elevatedSurface,
@@ -844,12 +965,16 @@ private fun NewRedditPostDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Text("Optimizing image...", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
+                        Text("Uploading image...", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
                     }
                 }
 
                 mediaStatusNote?.let {
-                    Text(it, style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (mediaIsError) MaterialTheme.colorScheme.error else ext.mutedText,
+                    )
                 }
 
                 if (attachmentType != PostMediaType.NONE && attachmentUrl.isNotBlank()) {
@@ -892,13 +1017,16 @@ private fun NewRedditPostDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val chosen = selectedMedia ?: return@Button
-                    onPublish(chosen.id, title, body, hasSpoiler, attachmentType, attachmentUrl)
+                    val targetMediaId = editingPost?.mediaId ?: selectedMedia?.id ?: return@Button
+                    onPublish(targetMediaId, title, body, hasSpoiler, attachmentType, attachmentUrl)
                 },
-                enabled = selectedMedia != null && title.isNotBlank() && (body.isNotBlank() || attachmentType != PostMediaType.NONE) && !isCompressing,
+                enabled = (isEditing || selectedMedia != null) &&
+                    title.isNotBlank() &&
+                    (body.isNotBlank() || attachmentType != PostMediaType.NONE) &&
+                    !isCompressing,
                 modifier = Modifier.testTag("publish_post_button"),
             ) {
-                Text("Publish")
+                Text(if (isEditing) "Save Changes" else "Publish")
             }
         },
         dismissButton = {
@@ -941,22 +1069,31 @@ private fun DiscussionThreadSheet(
     var gifQuery by remember { mutableStateOf("") }
     var gifUrlDraft by remember { mutableStateOf("") }
     var gifNote by remember { mutableStateOf<String?>(null) }
+    var isUploadingCommentImage by remember { mutableStateOf(false) }
 
     val gifImagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri != null) {
+            isUploadingCommentImage = true
+            gifNote = null
             scope.launch {
-                MediaEncodingHelper.compressImageToDataUrl(context, uri, maxDimension = 480, maxBase64Chars = 95_000).fold(
-                    onSuccess = { dataUrl ->
-                        selectedGifUrl = dataUrl
+                CloudinaryUploader.uploadImage(
+                    context = context,
+                    uri = uri,
+                    folder = CloudinaryUploader.FOLDER_COMMENTS,
+                    maxDimension = 720,
+                ).fold(
+                    onSuccess = { secureUrl ->
+                        selectedGifUrl = secureUrl
                         showGifPicker = false
                         gifNote = null
                     },
                     onFailure = { err ->
-                        gifNote = err.localizedMessage ?: "Image too large."
+                        gifNote = err.localizedMessage ?: "Could not upload image."
                     },
                 )
+                isUploadingCommentImage = false
             }
         }
     }
@@ -1127,11 +1264,21 @@ private fun DiscussionThreadSheet(
                         ) {
                             Text("Attach GIF or Reaction", style = MaterialTheme.typography.titleSmall)
                             TextButton(
+                                enabled = !isUploadingCommentImage,
                                 onClick = {
                                     gifImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                 },
                             ) {
-                                Text("From Gallery")
+                                Text(if (isUploadingCommentImage) "Uploading…" else "From Gallery")
+                            }
+                        }
+                        if (isUploadingCommentImage) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Text("Uploading image to Cloudinary…", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
                             }
                         }
 

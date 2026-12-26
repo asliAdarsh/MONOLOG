@@ -9,7 +9,7 @@
     <string name="auth_password_label">Password</string>
     <string name="auth_password_placeholder">At least 6 characters</string>
     <string name="auth_forgot_password">Forgot password?</string>
-    <string name="auth_submit_sign_in">Sign in with Email</string>
+    <string name="auth_submit_sign_in">Sign In</string>
     <string name="auth_submit_create_account">Create Account</string>
     <string name="auth_continue_with_google">Continue with Google</string>
     <string name="auth_or_divider">OR</string>

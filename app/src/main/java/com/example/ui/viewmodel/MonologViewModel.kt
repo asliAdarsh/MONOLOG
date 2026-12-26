@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.model.AddonPlatform
 import com.example.data.model.AiMatchResult
 import com.example.data.model.ArtistProfile
+import com.example.data.model.ByokProvider
 import com.example.data.model.DiscussionComment
 import com.example.data.model.DiscussionSortMode
 import com.example.data.model.DiscussionThread
@@ -17,12 +18,15 @@ import com.example.data.model.JsonImportPreview
 import com.example.data.model.LibrarySnapshot
 import com.example.data.model.MediaEntry
 import com.example.data.model.MediaType
+import com.example.data.model.OpenCodePlan
 import com.example.data.model.PlaylistCollection
 import com.example.data.model.PlaylistSortMode
 import com.example.data.model.PostMediaType
 import com.example.data.model.ProfileFrameStyle
 import com.example.data.model.PublicReviewItem
 import com.example.data.model.PublicUserProfile
+import com.example.data.model.SearchCategoryTab
+import com.example.data.model.SearchHubMode
 import com.example.data.model.SortOrder
 import com.example.data.model.StatusFilter
 import com.example.data.model.StatusTag
@@ -30,6 +34,8 @@ import com.example.data.model.UserMediaState
 import com.example.data.model.UserPreferences
 import com.example.data.model.ViewMode
 import com.example.data.remote.AiSearchRepository
+import com.example.data.remote.ByokKeyVault
+import com.example.data.remote.ByokLlmClient
 import com.example.data.remote.CatalogRepository
 import com.example.data.remote.GiphyClient
 import com.example.data.remote.GiphyGif
@@ -69,7 +75,7 @@ sealed interface AiSearchUiState {
 enum class MainTab(val label: String) {
     EXPLORE("Explore"),
     FOLDERS("Collection"),
-    AI_SEARCH("AI Search"),
+    AI_SEARCH("Search"),
     DISCUSSION("Discussion"),
     MORE("More"),
 }
@@ -82,6 +88,8 @@ class MonologViewModel(
     private val portabilityService: PortabilityService,
     val currentUserId: String,
     private val giphyClient: GiphyClient = GiphyClient(),
+    private val byokKeyVault: ByokKeyVault? = null,
+    private val byokLlmClient: ByokLlmClient = ByokLlmClient(),
 ) : ViewModel() {
 
     val isOmdbConfigured: Boolean
@@ -199,6 +207,47 @@ class MonologViewModel(
     private val _aiSearchState = MutableStateFlow<AiSearchUiState>(AiSearchUiState.Idle)
     val aiSearchState: StateFlow<AiSearchUiState> = _aiSearchState.asStateFlow()
 
+    // Unified Search Hub state
+    private val _searchHubMode = MutableStateFlow(SearchHubMode.SEARCH)
+    val searchHubMode: StateFlow<SearchHubMode> = _searchHubMode.asStateFlow()
+
+    private val _searchCategoryTab = MutableStateFlow(SearchCategoryTab.FILMS)
+    val searchCategoryTab: StateFlow<SearchCategoryTab> = _searchCategoryTab.asStateFlow()
+
+    private val _unifiedSearchQuery = MutableStateFlow("")
+    val unifiedSearchQuery: StateFlow<String> = _unifiedSearchQuery.asStateFlow()
+
+    private val _unifiedFilmResults = MutableStateFlow<List<MediaEntry>>(emptyList())
+    val unifiedFilmResults: StateFlow<List<MediaEntry>> = _unifiedFilmResults.asStateFlow()
+
+    private val _unifiedPeopleResults = MutableStateFlow<List<ArtistProfile>>(emptyList())
+    val unifiedPeopleResults: StateFlow<List<ArtistProfile>> = _unifiedPeopleResults.asStateFlow()
+
+    private val _isUnifiedSearching = MutableStateFlow(false)
+    val isUnifiedSearching: StateFlow<Boolean> = _isUnifiedSearching.asStateFlow()
+
+    // BYOK AI state
+    private val _fallbackConfiguredProviders = MutableStateFlow<Set<ByokProvider>>(emptySet())
+    val configuredByokProviders: StateFlow<Set<ByokProvider>> =
+        byokKeyVault?.configuredProviders ?: _fallbackConfiguredProviders.asStateFlow()
+
+    private val _byokTestStatus = MutableStateFlow<Pair<Boolean, String>?>(null)
+    val byokTestStatus: StateFlow<Pair<Boolean, String>?> = _byokTestStatus.asStateFlow()
+
+    private val _isTestingByok = MutableStateFlow(false)
+    val isTestingByok: StateFlow<Boolean> = _isTestingByok.asStateFlow()
+
+    private val _availableByokModels = MutableStateFlow<List<String>>(emptyList())
+    val availableByokModels: StateFlow<List<String>> = _availableByokModels.asStateFlow()
+
+    private val _isFetchingByokModels = MutableStateFlow(false)
+    val isFetchingByokModels: StateFlow<Boolean> = _isFetchingByokModels.asStateFlow()
+
+    private val _byokModelsStatus = MutableStateFlow<String?>(null)
+    val byokModelsStatus: StateFlow<String?> = _byokModelsStatus.asStateFlow()
+
+    private var byokModelsJob: Job? = null
+
     private val _discussionQuery = MutableStateFlow("")
     val discussionQuery: StateFlow<String> = _discussionQuery.asStateFlow()
 
@@ -269,6 +318,7 @@ class MonologViewModel(
     private var exploreJob: Job? = null
     private var discussionSearchJob: Job? = null
     private var aiSearchJob: Job? = null
+    private var unifiedSearchJob: Job? = null
     private var giphyJob: Job? = null
 
     val filteredCatalog: StateFlow<List<MediaEntry>> = combine(
@@ -464,6 +514,201 @@ class MonologViewModel(
         }
     }
 
+    fun setSearchHubMode(mode: SearchHubMode) {
+        _searchHubMode.value = mode
+    }
+
+    fun setSearchCategoryTab(tab: SearchCategoryTab) {
+        _searchCategoryTab.value = tab
+        if (_unifiedSearchQuery.value.trim().length >= 2 &&
+            (tab == SearchCategoryTab.CAST_CREW || tab == SearchCategoryTab.DIRECTORS || tab == SearchCategoryTab.FILMS)
+        ) {
+            runUnifiedSearch(_unifiedSearchQuery.value, debounce = false)
+        }
+    }
+
+    fun setUnifiedSearchQuery(query: String) {
+        _unifiedSearchQuery.value = query
+        runUnifiedSearch(query, debounce = true)
+    }
+
+    fun runUnifiedSearch(customQuery: String? = null, debounce: Boolean = false) {
+        val q = (customQuery ?: _unifiedSearchQuery.value).trim()
+        if (customQuery != null) _unifiedSearchQuery.value = customQuery
+        unifiedSearchJob?.cancel()
+        if (q.isBlank()) {
+            _unifiedFilmResults.value = emptyList()
+            _unifiedPeopleResults.value = emptyList()
+            _isUnifiedSearching.value = false
+            return
+        }
+        unifiedSearchJob = viewModelScope.launch {
+            if (debounce) delay(320L)
+            _isUnifiedSearching.value = true
+            val offline = preferences.value.offlineModeEnabled
+            coroutineScope {
+                val filmsDef = async { catalogRepository.searchAcrossAllSources(q, offline) }
+                val peopleDef = async {
+                    catalogRepository.searchPeopleAcrossSources(
+                        query = q,
+                        directorsOnly = _searchCategoryTab.value == SearchCategoryTab.DIRECTORS,
+                        offlineMode = offline,
+                    )
+                }
+                _unifiedFilmResults.value = filmsDef.await()
+                _unifiedPeopleResults.value = peopleDef.await()
+            }
+            _isUnifiedSearching.value = false
+        }
+    }
+
+    fun activeAiProviderLabel(prefs: UserPreferences = preferences.value): String {
+        val provider = prefs.byokProvider
+        val hasKey = byokKeyVault?.hasKey(provider) == true
+        return if (provider != ByokProvider.BUILT_IN && hasKey) {
+            val modelName = prefs.byokModel.ifBlank { provider.effectiveCuratedModels(prefs.openCodePlan).firstOrNull().orEmpty() }
+            val providerName = if (provider == ByokProvider.OPENCODE) prefs.openCodePlan.label else provider.shortLabel
+            if (modelName.isNotBlank()) "BYOK · $providerName ($modelName)" else "BYOK · $providerName"
+        } else {
+            "Built-in · Gemini"
+        }
+    }
+
+    fun hasSavedByokKey(provider: ByokProvider): Boolean = byokKeyVault?.hasKey(provider) == true
+
+    fun saveByokConfig(
+        provider: ByokProvider,
+        model: String,
+        customBaseUrl: String,
+        newApiKeyInput: String?,
+        openCodePlan: OpenCodePlan = preferences.value.openCodePlan,
+    ) {
+        if (provider.requiresKey && !newApiKeyInput.isNullOrBlank()) {
+            byokKeyVault?.saveKey(provider, newApiKeyInput.trim())
+                ?.onFailure { err ->
+                    _statusBanner.value = "Failed to encrypt key: ${err.localizedMessage}"
+                    return
+                }
+        }
+        val resolvedModel = model.trim().ifBlank { provider.effectiveCuratedModels(openCodePlan).firstOrNull().orEmpty() }
+        updatePreferences { p ->
+            p.copy(
+                byokProvider = provider,
+                openCodePlan = openCodePlan,
+                byokModel = resolvedModel,
+                byokCustomBaseUrl = customBaseUrl.trim(),
+            )
+        }
+        _byokTestStatus.value = null
+        val displayLabel = if (provider == ByokProvider.OPENCODE) openCodePlan.label else provider.shortLabel
+        _statusBanner.value = if (provider == ByokProvider.BUILT_IN) {
+            "Switched to Built-in AI"
+        } else {
+            "Saved $displayLabel settings on device"
+        }
+    }
+
+    fun deleteByokKey(provider: ByokProvider) {
+        byokKeyVault?.deleteKey(provider)
+        _byokTestStatus.value = null
+        _availableByokModels.value = emptyList()
+        _byokModelsStatus.value = null
+        if (preferences.value.byokProvider == provider) {
+            updatePreferences { p -> p.copy(byokProvider = ByokProvider.BUILT_IN, byokModel = "") }
+        }
+        _statusBanner.value = "Removed ${provider.shortLabel} API key from device"
+    }
+
+    fun fetchByokModels(
+        provider: ByokProvider,
+        openCodePlan: OpenCodePlan,
+        customBaseUrl: String,
+        apiKeyInput: String,
+    ) {
+        byokModelsJob?.cancel()
+        if (provider == ByokProvider.BUILT_IN) {
+            _availableByokModels.value = provider.curatedModels
+            _byokModelsStatus.value = null
+            _isFetchingByokModels.value = false
+            return
+        }
+        val keyToUse = apiKeyInput.trim().ifBlank { byokKeyVault?.getKey(provider).orEmpty() }
+        val fallbackModels = provider.effectiveCuratedModels(openCodePlan)
+        if (keyToUse.isBlank()) {
+            _availableByokModels.value = fallbackModels
+            _byokModelsStatus.value = if (fallbackModels.isNotEmpty()) {
+                "Showing curated list — add API key to load your plan models"
+            } else {
+                "Add an API key to load models"
+            }
+            _isFetchingByokModels.value = false
+            return
+        }
+        byokModelsJob = viewModelScope.launch {
+            _isFetchingByokModels.value = true
+            _byokModelsStatus.value = "Loading models..."
+            val res = byokLlmClient.fetchAvailableModels(
+                provider = provider,
+                apiKey = keyToUse,
+                openCodePlan = openCodePlan,
+                customBaseUrl = customBaseUrl,
+            )
+            _isFetchingByokModels.value = false
+            res.fold(
+                onSuccess = { fetched ->
+                    _availableByokModels.value = fetched
+                    _byokModelsStatus.value = "${fetched.size} models loaded"
+                },
+                onFailure = { err ->
+                    _availableByokModels.value = fallbackModels
+                    val hint = err.localizedMessage?.take(90) ?: "Could not load live list"
+                    _byokModelsStatus.value = if (fallbackModels.isNotEmpty()) {
+                        "Using curated list ($hint)"
+                    } else {
+                        hint
+                    }
+                },
+            )
+        }
+    }
+
+    fun clearByokModelsState() {
+        byokModelsJob?.cancel()
+        _availableByokModels.value = emptyList()
+        _byokModelsStatus.value = null
+        _isFetchingByokModels.value = false
+    }
+
+    fun testByokConnection(
+        provider: ByokProvider,
+        model: String,
+        customBaseUrl: String,
+        apiKeyInput: String,
+        openCodePlan: OpenCodePlan = preferences.value.openCodePlan,
+    ) {
+        val keyToUse = apiKeyInput.trim().ifBlank { byokKeyVault?.getKey(provider).orEmpty() }
+        viewModelScope.launch {
+            _isTestingByok.value = true
+            _byokTestStatus.value = null
+            val res = byokLlmClient.testConnection(
+                provider = provider,
+                apiKey = keyToUse,
+                model = model,
+                customBaseUrl = customBaseUrl,
+                openCodePlan = openCodePlan,
+            )
+            _isTestingByok.value = false
+            res.fold(
+                onSuccess = { msg -> _byokTestStatus.value = true to msg },
+                onFailure = { err -> _byokTestStatus.value = false to (err.localizedMessage ?: "Connection failed") },
+            )
+        }
+    }
+
+    fun clearByokTestStatus() {
+        _byokTestStatus.value = null
+    }
+
     fun updateAiFilter(transform: (ExploreFilterState) -> ExploreFilterState) {
         _aiFilter.value = transform(_aiFilter.value)
     }
@@ -504,11 +749,30 @@ class MonologViewModel(
                 return@launch
             }
 
-            val identifiedResult = aiRepository.identifyMatchingStories(
-                query = query,
-                filter = filter,
-                minThreshold = prefs.aiMatchThreshold,
-            )
+            val customKey = if (prefs.byokProvider != ByokProvider.BUILT_IN) {
+                byokKeyVault?.getKey(prefs.byokProvider)
+            } else {
+                null
+            }
+
+            val identifiedResult = if (prefs.byokProvider != ByokProvider.BUILT_IN && !customKey.isNullOrBlank()) {
+                byokLlmClient.identifyMatchingStories(
+                    provider = prefs.byokProvider,
+                    apiKey = customKey,
+                    model = prefs.byokModel,
+                    customBaseUrl = prefs.byokCustomBaseUrl,
+                    query = query,
+                    filter = filter,
+                    minThreshold = prefs.aiMatchThreshold,
+                    openCodePlan = prefs.openCodePlan,
+                )
+            } else {
+                aiRepository.identifyMatchingStories(
+                    query = query,
+                    filter = filter,
+                    minThreshold = prefs.aiMatchThreshold,
+                )
+            }
             val suggestions = identifiedResult.getOrElse { error ->
                 _aiSearchState.value = AiSearchUiState.Error(
                     error.localizedMessage ?: "AI story search failed.",
@@ -855,6 +1119,40 @@ class MonologViewModel(
                 }
             }
             _statusBanner.value = "Post published"
+        }
+    }
+
+    fun updateDiscussionPost(
+        thread: DiscussionThread,
+        newTitle: String,
+        newBody: String,
+        hasSpoiler: Boolean,
+        mediaAttachmentType: PostMediaType = thread.mediaAttachmentType,
+        mediaAttachmentUrl: String = thread.mediaAttachmentUrl,
+    ) {
+        val cleanTitle = newTitle.trim()
+        val cleanUrl = mediaAttachmentUrl.trim()
+        val cleanBody = newBody.trim().ifBlank {
+            if (mediaAttachmentType != PostMediaType.NONE) "Shared ${mediaAttachmentType.label.lowercase()} for ${thread.mediaTitle}." else ""
+        }
+        if (cleanTitle.isBlank() || cleanBody.isBlank()) return
+        val updated = thread.copy(
+            title = cleanTitle,
+            body = cleanBody,
+            hasSpoiler = hasSpoiler,
+            mediaAttachmentType = if (cleanUrl.isNotBlank()) mediaAttachmentType else PostMediaType.NONE,
+            mediaAttachmentUrl = cleanUrl,
+        )
+        viewModelScope.launch {
+            val prefs = preferences.value
+            syncRepository.addDiscussion(updated, prefs.offlineModeEnabled)
+            if (!prefs.offlineModeEnabled) {
+                syncRepository.updateCommunityPost(updated).onFailure { err ->
+                    _statusBanner.value = "Updated locally; sync failed: ${err.localizedMessage}"
+                    return@launch
+                }
+            }
+            _statusBanner.value = "Post updated"
         }
     }
 

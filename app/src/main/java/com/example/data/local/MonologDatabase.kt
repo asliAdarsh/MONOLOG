@@ -18,7 +18,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CachedMediaEntity::class,
         CachedArtistEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class MonologDatabase : RoomDatabase() {
@@ -98,6 +98,16 @@ abstract class MonologDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `cached_media` ADD COLUMN `trailerUrl` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `cached_media` ADD COLUMN `trailerLabel` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `cached_media` ADD COLUMN `relatedItemsJson` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `cached_media` ADD COLUMN `castMembersJson` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `cached_media` ADD COLUMN `crewMembersJson` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): MonologDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -105,7 +115,7 @@ abstract class MonologDatabase : RoomDatabase() {
                     MonologDatabase::class.java,
                     "monolog_cache.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { instance = it }
             }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -249,18 +250,41 @@ fun FoldersScreen(
                         }
 
                         1 -> {
-                            LazyColumn(
-                                contentPadding = PaddingValues(bottom = 24.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                items(StatusTag.entries, key = { it.name }) { tag ->
-                                    val count = mediaStates.values.count { it.statusTag == tag }
-                                    CollectionIndexRow(
-                                        title = tag.label,
-                                        subtitle = "$count tracked titles",
-                                        badge = tag.shortCode,
-                                        onClick = { activeView = ActiveCollectionView.Status(tag) },
-                                    )
+                            if (isGridMode) {
+                                BoxWithConstraints(modifier = Modifier.weight(1f)) {
+                                    val columns = if (maxWidth >= 600.dp) 3 else 2
+                                    LazyVerticalGrid(
+                                        columns = GridCells.Fixed(columns),
+                                        contentPadding = PaddingValues(bottom = 24.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        items(StatusTag.entries, key = { it.name }) { tag ->
+                                            val count = mediaStates.values.count { it.statusTag == tag }
+                                            CollectionIndexGridCard(
+                                                title = tag.label,
+                                                subtitle = "$count tracked titles",
+                                                badge = tag.shortCode,
+                                                onClick = { activeView = ActiveCollectionView.Status(tag) },
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(bottom = 24.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    items(StatusTag.entries, key = { it.name }) { tag ->
+                                        val count = mediaStates.values.count { it.statusTag == tag }
+                                        CollectionIndexRow(
+                                            title = tag.label,
+                                            subtitle = "$count tracked titles",
+                                            badge = tag.shortCode,
+                                            onClick = { activeView = ActiveCollectionView.Status(tag) },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -277,72 +301,162 @@ fun FoldersScreen(
                                 }
                             val combined = (allPlatforms + allGenres).filter { showEmptyTaxonomies || it.third > 0 }
 
-                            LazyColumn(
-                                contentPadding = PaddingValues(bottom = 24.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                item {
-                                    Surface(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = ext.elevatedSurface,
-                                        border = BorderStroke(1.dp, ext.hairlineBorder),
+                            if (isGridMode) {
+                                BoxWithConstraints(modifier = Modifier.weight(1f)) {
+                                    val columns = if (maxWidth >= 600.dp) 3 else 2
+                                    LazyVerticalGrid(
+                                        columns = GridCells.Fixed(columns),
+                                        contentPadding = PaddingValues(bottom = 24.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                        ) {
-                                            Text("Show empty taxonomy groups", style = MaterialTheme.typography.bodyMedium)
-                                            Switch(
-                                                checked = showEmptyTaxonomies,
-                                                onCheckedChange = { showEmptyTaxonomies = it },
-                                                modifier = Modifier.testTag("toggle_empty_taxonomies"),
+                                        item(span = { GridItemSpan(maxLineSpan) }) {
+                                            Surface(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = ext.elevatedSurface,
+                                                border = BorderStroke(1.dp, ext.hairlineBorder),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                ) {
+                                                    Text("Show empty taxonomy groups", style = MaterialTheme.typography.bodyMedium)
+                                                    Switch(
+                                                        checked = showEmptyTaxonomies,
+                                                        onCheckedChange = { showEmptyTaxonomies = it },
+                                                        modifier = Modifier.testTag("toggle_empty_taxonomies"),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        items(combined, key = { "${it.second}_${it.first}" }) { (label, isPlat, count) ->
+                                            CollectionIndexGridCard(
+                                                title = label,
+                                                subtitle = "$count titles",
+                                                badge = if (isPlat) "PLATFORM" else "GENRE",
+                                                onClick = { activeView = ActiveCollectionView.Taxonomy(label, isPlat) },
                                             )
                                         }
                                     }
                                 }
-                                items(combined, key = { "${it.second}_${it.first}" }) { (label, isPlat, count) ->
-                                    CollectionIndexRow(
-                                        title = label,
-                                        subtitle = "$count titles",
-                                        badge = if (isPlat) "PLATFORM" else "GENRE",
-                                        onClick = { activeView = ActiveCollectionView.Taxonomy(label, isPlat) },
-                                    )
+                            } else {
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(bottom = 24.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    item {
+                                        Surface(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = ext.elevatedSurface,
+                                            border = BorderStroke(1.dp, ext.hairlineBorder),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                            ) {
+                                                Text("Show empty taxonomy groups", style = MaterialTheme.typography.bodyMedium)
+                                                Switch(
+                                                    checked = showEmptyTaxonomies,
+                                                    onCheckedChange = { showEmptyTaxonomies = it },
+                                                    modifier = Modifier.testTag("toggle_empty_taxonomies"),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    items(combined, key = { "${it.second}_${it.first}" }) { (label, isPlat, count) ->
+                                        CollectionIndexRow(
+                                            title = label,
+                                            subtitle = "$count titles",
+                                            badge = if (isPlat) "PLATFORM" else "GENRE",
+                                            onClick = { activeView = ActiveCollectionView.Taxonomy(label, isPlat) },
+                                        )
+                                    }
                                 }
                             }
                         }
 
                         3 -> {
-                            LazyColumn(
-                                contentPadding = PaddingValues(bottom = 24.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                items(artists, key = { it.id }) { artist ->
-                                    val inLibraryCount = artist.credits.count { mediaStates[it]?.statusTag != null }
-                                    Surface(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { onOpenArtist(artist.id) },
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = MaterialTheme.colorScheme.surface,
-                                        border = BorderStroke(1.dp, ext.hairlineBorder),
+                            if (isGridMode) {
+                                BoxWithConstraints(modifier = Modifier.weight(1f)) {
+                                    val columns = if (maxWidth >= 600.dp) 3 else 2
+                                    LazyVerticalGrid(
+                                        columns = GridCells.Fixed(columns),
+                                        contentPadding = PaddingValues(bottom = 24.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(14.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            MonogramAvatar(name = artist.name, imageUrl = artist.profileImageUrl, size = 44.dp)
-                                            Spacer(modifier = Modifier.width(12.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(artist.name, style = MaterialTheme.typography.titleMedium)
-                                                Text(
-                                                    "${artist.primaryRole} · ${artist.credits.size} titles ($inLibraryCount tracked)",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = ext.mutedText,
-                                                )
+                                        items(artists, key = { it.id }) { artist ->
+                                            val inLibraryCount = artist.credits.count { mediaStates[it]?.statusTag != null }
+                                            Surface(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable { onOpenArtist(artist.id) },
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = MaterialTheme.colorScheme.surface,
+                                                border = BorderStroke(1.dp, ext.hairlineBorder),
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(14.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    MonogramAvatar(name = artist.name, imageUrl = artist.profileImageUrl, size = 56.dp)
+                                                    Text(
+                                                        text = artist.name,
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Text(
+                                                        text = "${artist.primaryRole} · ${artist.credits.size} titles",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = ext.mutedText,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    HairlineBadge(text = if (inLibraryCount > 0) "$inLibraryCount TRACKED" else "PROFILE")
+                                                }
                                             }
-                                            HairlineBadge(text = "PROFILE")
+                                        }
+                                    }
+                                }
+                            } else {
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(bottom = 24.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    items(artists, key = { it.id }) { artist ->
+                                        val inLibraryCount = artist.credits.count { mediaStates[it]?.statusTag != null }
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { onOpenArtist(artist.id) },
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(1.dp, ext.hairlineBorder),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(14.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                MonogramAvatar(name = artist.name, imageUrl = artist.profileImageUrl, size = 44.dp)
+                                                Spacer(modifier = Modifier.width(12.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(artist.name, style = MaterialTheme.typography.titleMedium)
+                                                    Text(
+                                                        "${artist.primaryRole} · ${artist.credits.size} titles ($inLibraryCount tracked)",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = ext.mutedText,
+                                                    )
+                                                }
+                                                HairlineBadge(text = "PROFILE")
+                                            }
                                         }
                                     }
                                 }
@@ -874,6 +988,45 @@ private fun CollectionIndexRow(
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ext.mutedText)
             }
             HairlineBadge(text = badge)
+        }
+    }
+}
+
+@Composable
+private fun CollectionIndexGridCard(
+    title: String,
+    subtitle: String,
+    badge: String,
+    onClick: () -> Unit,
+) {
+    val ext = LocalMonologColors.current
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, ext.hairlineBorder),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            HairlineBadge(text = badge, filled = badge.length <= 2)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                minLines = 1,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = ext.mutedText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

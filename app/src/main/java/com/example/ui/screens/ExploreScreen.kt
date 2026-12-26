@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,18 +30,16 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Star
-import androidx.compose.material.icons.outlined.ViewCarousel
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -70,7 +67,6 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -81,13 +77,12 @@ import com.example.data.model.MediaEntry
 import com.example.data.model.MediaType
 import com.example.data.model.PlaylistCollection
 import com.example.data.model.PublicReviewItem
-import com.example.data.model.SortOrder
 import com.example.data.model.StatusTag
 import com.example.data.model.UserMediaState
 import com.example.data.model.UserPreferences
 import com.example.data.model.ViewMode
-import com.example.ui.components.CollapsibleFiltersPanel
 import com.example.ui.components.CollectionPosterMosaic
+import com.example.ui.components.FullPageFilterDialog
 import com.example.ui.components.HairlineBadge
 import com.example.ui.components.MediaGridCard
 import com.example.ui.components.MediaRowItem
@@ -129,8 +124,7 @@ fun ExploreScreen(
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalMonologColors.current
-    var filtersExpanded by remember { mutableStateOf(false) }
-    var sortMenuExpanded by remember { mutableStateOf(false) }
+    var showFullPageFilters by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -139,7 +133,7 @@ fun ExploreScreen(
     ) {
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Header + contextual actions
+        // Header + contextual actions (Filter icon + Grid/List toggle only — no Search, Sort, or Carousel button)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -161,44 +155,27 @@ fun ExploreScreen(
             if (sectionTab == ExploreSectionTab.FILMS) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
-                        onClick = onToggleBannerCarousel,
-                        modifier = Modifier.testTag("toggle_banner_carousel"),
+                        onClick = { showFullPageFilters = true },
+                        modifier = Modifier.testTag("explore_filter_button"),
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.ViewCarousel,
-                            contentDescription = "Toggle banner carousel",
-                            tint = if (showBannerCarousel) MaterialTheme.colorScheme.primary else ext.mutedText,
-                        )
-                    }
-                    Box {
-                        IconButton(
-                            onClick = { sortMenuExpanded = true },
-                            modifier = Modifier.testTag("explore_sort_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.Sort,
-                                contentDescription = "Sort titles",
-                                tint = if (filter.sortOrder != SortOrder.DEFAULT) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = sortMenuExpanded,
-                            onDismissRequest = { sortMenuExpanded = false },
-                        ) {
-                            SortOrder.entries.forEach { sort ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = if (filter.sortOrder == sort) "• ${sort.label}" else sort.label,
-                                            fontWeight = if (filter.sortOrder == sort) FontWeight.SemiBold else FontWeight.Normal,
-                                        )
-                                    },
-                                    onClick = {
-                                        onUpdateFilter { it.copy(sortOrder = sort) }
-                                        sortMenuExpanded = false
-                                    },
+                        if (filter.activeFilterCount > 0) {
+                            BadgedBox(
+                                badge = {
+                                    Badge { Text(filter.activeFilterCount.toString()) }
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Tune,
+                                    contentDescription = "Open full-page filters",
+                                    tint = MaterialTheme.colorScheme.primary,
                                 )
                             }
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.Tune,
+                                contentDescription = "Open full-page filters",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
                         }
                     }
                     IconButton(
@@ -232,7 +209,7 @@ fun ExploreScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         when (sectionTab) {
             ExploreSectionTab.FILMS -> {
@@ -246,9 +223,6 @@ fun ExploreScreen(
                     isLoadingMore = isLoadingMore,
                     canLoadMore = canLoadMore,
                     noticeMessage = noticeMessage,
-                    showBannerCarousel = showBannerCarousel,
-                    filtersExpanded = filtersExpanded,
-                    onToggleFiltersExpanded = { filtersExpanded = !filtersExpanded },
                     onUpdateFilter = onUpdateFilter,
                     onResetFilters = onResetFilters,
                     onLoadMore = onLoadMore,
@@ -284,6 +258,15 @@ fun ExploreScreen(
             }
         }
     }
+
+    if (showFullPageFilters) {
+        FullPageFilterDialog(
+            currentFilter = filter,
+            onApply = { updated -> onUpdateFilter { updated.copy(query = "", sortOrder = com.example.data.model.SortOrder.DEFAULT) } },
+            onReset = onResetFilters,
+            onDismiss = { showFullPageFilters = false },
+        )
+    }
 }
 
 @Composable
@@ -297,9 +280,6 @@ private fun FilmsExploreContent(
     isLoadingMore: Boolean,
     canLoadMore: Boolean,
     noticeMessage: String?,
-    showBannerCarousel: Boolean,
-    filtersExpanded: Boolean,
-    onToggleFiltersExpanded: () -> Unit,
     onUpdateFilter: ((ExploreFilterState) -> ExploreFilterState) -> Unit,
     onResetFilters: () -> Unit,
     onLoadMore: () -> Unit,
@@ -316,211 +296,142 @@ private fun FilmsExploreContent(
         MediaType.TV_SHOW to "TV Shows",
         MediaType.ANIME to "Anime",
     )
+    val bannerItems = remember(entries) {
+        entries.filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }.take(8)
+    }
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        // Media Type Chips
-        Row(
+    @Composable
+    fun ExploreHeaderItems() {
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            mediaTabs.forEach { (type, label) ->
-                val active = filter.selectedMediaType == type
-                FilterChip(
-                    selected = active,
-                    onClick = { onUpdateFilter { it.copy(selectedMediaType = type, selectedGenre = null) } },
-                    label = { Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                    modifier = Modifier.testTag("explore_tab_${label.lowercase().replace(" ", "_")}"),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                mediaTabs.forEach { (type, label) ->
+                    val active = filter.selectedMediaType == type
+                    FilterChip(
+                        selected = active,
+                        onClick = { onUpdateFilter { it.copy(selectedMediaType = type, selectedGenre = null) } },
+                        label = { Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                        modifier = Modifier.testTag("explore_tab_${label.lowercase().replace(" ", "_")}"),
+                    )
+                }
+            }
+
+            // Permanent full-bleed carousel placed inside scroll container so cards never slide behind it
+            if (bannerItems.isNotEmpty()) {
+                EditorialBannerCarousel(
+                    items = bannerItems,
+                    grayscaleArtwork = prefs.grayscaleArtwork,
+                    onOpenDetail = onOpenDetail,
                 )
             }
-        }
 
-        Spacer(modifier = Modifier.height(6.dp))
-
-        // Live Text Search
-        OutlinedTextField(
-            value = filter.query,
-            onValueChange = { q -> onUpdateFilter { it.copy(query = q) } },
-            placeholder = { Text("Search titles, directors, genres...") },
-            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-            trailingIcon = {
-                if (filter.query.isNotEmpty()) {
-                    IconButton(onClick = { onUpdateFilter { it.copy(query = "") } }) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+            if (!noticeMessage.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = ext.elevatedSurface,
+                    border = BorderStroke(1.dp, ext.hairlineBorder),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = noticeMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ext.mutedText,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onRefresh) { Text("Retry") }
                     }
                 }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("explore_search_input"),
-        )
+            }
+        }
+    }
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Filters panel (Platform, Genre, Language, Year, Status, Min Rating) + active sort indicator
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+    if (isLoading && entries.isEmpty()) {
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
-            Box(modifier = Modifier.weight(1f)) {
-                CollapsibleFiltersPanel(
-                    filter = filter,
-                    expanded = filtersExpanded,
-                    onToggleExpanded = onToggleFiltersExpanded,
-                    onUpdateFilter = onUpdateFilter,
-                    onReset = onResetFilters,
-                    includeSortOrder = false,
-                )
-            }
-        }
-
-        if (filter.sortOrder != SortOrder.DEFAULT && !filtersExpanded) {
-            Row(
-                modifier = Modifier.padding(top = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                HairlineBadge(text = "SORT: ${filter.sortOrder.label.uppercase()}", filled = true)
-            }
-        }
-
-        // Optional Full-Bleed Banner Carousel
-        val bannerItems = remember(entries) {
-            entries.filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }.take(8)
-        }
-        AnimatedVisibility(visible = showBannerCarousel && bannerItems.isNotEmpty()) {
-            EditorialBannerCarousel(
-                items = bannerItems,
-                grayscaleArtwork = prefs.grayscaleArtwork,
-                onOpenDetail = onOpenDetail,
-                modifier = Modifier.padding(top = 10.dp),
+            CircularProgressIndicator(modifier = Modifier.size(32.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "Loading live catalog from TMDB & AniList...",
+                style = MaterialTheme.typography.bodyMedium,
+                color = ext.mutedText,
             )
         }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        if (!noticeMessage.isNullOrBlank()) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = ext.elevatedSurface,
-                border = BorderStroke(1.dp, ext.hairlineBorder),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 10.dp),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+    } else if (entries.isEmpty()) {
+        LazyColumn(
+            modifier = modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(key = "explore_header") { ExploreHeaderItems() }
+            item(key = "explore_empty") {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, ext.hairlineBorder),
                 ) {
-                    Text(
-                        text = noticeMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ext.mutedText,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = onRefresh) { Text("Retry") }
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text("No matching titles found", style = MaterialTheme.typography.headlineSmall)
+                        Text(
+                            "Try broadening your genre, platform, language, rating, or release year filters.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ext.mutedText,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = onResetFilters,
+                                modifier = Modifier.testTag("empty_reset_explore"),
+                            ) {
+                                Text("Reset Filters")
+                            }
+                            OutlinedButton(onClick = onRefresh) { Text("Refresh") }
+                        }
+                    }
                 }
             }
         }
-
-        if (isLoading && entries.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                CircularProgressIndicator(modifier = Modifier.size(32.dp))
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = "Loading live catalog from TMDB & AniList...",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ext.mutedText,
-                )
+    } else if (prefs.viewMode == ViewMode.GRID) {
+        BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+            val columns = when {
+                maxWidth >= 900.dp -> 4
+                maxWidth >= 600.dp -> 3
+                else -> 2
             }
-        } else if (entries.isEmpty()) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 24.dp),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, ext.hairlineBorder),
-            ) {
-                Column(
-                    modifier = Modifier.padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text("No matching titles found", style = MaterialTheme.typography.headlineSmall)
-                    Text(
-                        "Try broadening your search, language, platform, genre, or release year filters.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ext.mutedText,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = onResetFilters,
-                            modifier = Modifier.testTag("empty_reset_explore"),
-                        ) {
-                            Text("Reset Filters")
-                        }
-                        OutlinedButton(onClick = onRefresh) { Text("Refresh") }
-                    }
-                }
-            }
-        } else if (prefs.viewMode == ViewMode.GRID) {
-            BoxWithConstraints(modifier = Modifier.weight(1f)) {
-                val columns = when {
-                    maxWidth >= 900.dp -> 4
-                    maxWidth >= 600.dp -> 3
-                    else -> 2
-                }
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(columns),
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (prefs.compactDensity) 8.dp else 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(if (prefs.compactDensity) 8.dp else 12.dp),
-                ) {
-                    items(entries, key = { it.id }) { entry ->
-                        MediaGridCard(
-                            entry = entry,
-                            state = mediaStates[entry.id],
-                            playlists = playlists,
-                            grayscaleArtwork = prefs.grayscaleArtwork,
-                            compactDensity = prefs.compactDensity,
-                            hideRatings = prefs.hideRatingsOnCards,
-                            onClick = { onOpenDetail(entry.id) },
-                            onStatusChange = { tag -> onStatusChange(entry.id, tag) },
-                            onTogglePlaylist = { pl -> onTogglePlaylist(pl, entry.id) },
-                        )
-                    }
-                    if (canLoadMore) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            LoadMoreButton(isLoadingMore = isLoadingMore, onLoadMore = onLoadMore)
-                        }
-                    }
-                }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .widthIn(max = 760.dp),
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(columns),
                 contentPadding = PaddingValues(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(if (prefs.compactDensity) 6.dp else 10.dp),
+                verticalArrangement = Arrangement.spacedBy(if (prefs.compactDensity) 8.dp else 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (prefs.compactDensity) 8.dp else 12.dp),
             ) {
+                item(key = "explore_header", span = { GridItemSpan(maxLineSpan) }) {
+                    ExploreHeaderItems()
+                }
                 items(entries, key = { it.id }) { entry ->
-                    MediaRowItem(
+                    MediaGridCard(
                         entry = entry,
                         state = mediaStates[entry.id],
                         playlists = playlists,
@@ -533,9 +444,39 @@ private fun FilmsExploreContent(
                     )
                 }
                 if (canLoadMore) {
-                    item {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
                         LoadMoreButton(isLoadingMore = isLoadingMore, onLoadMore = onLoadMore)
                     }
+                }
+            }
+        }
+    } else {
+        LazyColumn(
+            modifier = modifier
+                .fillMaxWidth()
+                .widthIn(max = 760.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(if (prefs.compactDensity) 6.dp else 10.dp),
+        ) {
+            item(key = "explore_header") {
+                ExploreHeaderItems()
+            }
+            items(entries, key = { it.id }) { entry ->
+                MediaRowItem(
+                    entry = entry,
+                    state = mediaStates[entry.id],
+                    playlists = playlists,
+                    grayscaleArtwork = prefs.grayscaleArtwork,
+                    compactDensity = prefs.compactDensity,
+                    hideRatings = prefs.hideRatingsOnCards,
+                    onClick = { onOpenDetail(entry.id) },
+                    onStatusChange = { tag -> onStatusChange(entry.id, tag) },
+                    onTogglePlaylist = { pl -> onTogglePlaylist(pl, entry.id) },
+                )
+            }
+            if (canLoadMore) {
+                item {
+                    LoadMoreButton(isLoadingMore = isLoadingMore, onLoadMore = onLoadMore)
                 }
             }
         }

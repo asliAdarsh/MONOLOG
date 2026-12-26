@@ -40,12 +40,14 @@ import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -75,8 +77,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.data.remote.AppUpdateUiState
-import com.example.data.remote.MediaEncodingHelper
+import com.example.data.remote.CloudinaryUploader
 import com.example.data.model.AddonPlatform
+import com.example.data.model.ByokProvider
+import com.example.data.model.OpenCodePlan
 import com.example.data.model.DiscussionComment
 import com.example.data.model.DiscussionThread
 import com.example.data.model.DuplicateStrategy
@@ -90,6 +94,7 @@ import com.example.data.model.ProfileFrameStyle
 import com.example.data.model.StatusTag
 import com.example.data.model.UserMediaState
 import com.example.data.model.UserPreferences
+import com.example.ui.components.ByokConfigSheet
 import com.example.ui.components.HairlineBadge
 import com.example.ui.components.MonogramAvatar
 import com.example.ui.components.ProfileBannerImage
@@ -105,6 +110,7 @@ private enum class MoreCategorySheet {
     DISPLAY,
     ACCESSIBILITY,
     AI,
+    BYOK,
     SYNC,
     BACKUPS,
     ADDONS,
@@ -154,6 +160,20 @@ fun MoreScreen(
         onResult: (Result<Unit>) -> Unit,
     ) -> Unit = { _, _, _, _, _, _, _, cb -> cb(Result.success(Unit)) },
     onOpenMyPublicProfile: () -> Unit = {},
+    configuredByokProviders: Set<ByokProvider> = emptySet(),
+    availableByokModels: List<String> = emptyList(),
+    isFetchingByokModels: Boolean = false,
+    byokModelsStatus: String? = null,
+    activeAiProviderLabel: String = "Built-in · Gemini",
+    byokTestStatus: Pair<Boolean, String>? = null,
+    isTestingByok: Boolean = false,
+    onFetchByokModels: (ByokProvider, OpenCodePlan, String, String) -> Unit = { _, _, _, _ -> },
+    onClearByokModelsState: () -> Unit = {},
+    onSaveByokConfig: (ByokProvider, String, String, String?, OpenCodePlan) -> Unit = { _, _, _, _, _ -> },
+    onDeleteByokKey: (ByokProvider) -> Unit = {},
+    onTestByokConnection: (ByokProvider, String, String, String, OpenCodePlan) -> Unit = { _, _, _, _, _ -> },
+    onClearByokTestStatus: () -> Unit = {},
+    openByokSignal: Int = 0,
     appUpdateState: AppUpdateUiState = AppUpdateUiState.Idle,
     onCheckForUpdates: () -> Unit = {},
     onStartUpdate: (AppUpdateUiState.UpdateAvailable) -> Unit = {},
@@ -174,6 +194,7 @@ fun MoreScreen(
     var draftBanner by remember(prefs.bannerDataOrUrl) { mutableStateOf(prefs.bannerDataOrUrl) }
     var draftFrameStyle by remember(prefs.profileFrameStyle) { mutableStateOf(prefs.profileFrameStyle) }
     var profileError by remember { mutableStateOf<String?>(null) }
+    var mediaUploadError by remember { mutableStateOf<String?>(null) }
     var isSavingProfile by remember { mutableStateOf(false) }
     var isProcessingMedia by remember { mutableStateOf(false) }
 
@@ -183,18 +204,18 @@ fun MoreScreen(
         if (uri != null) {
             scope.launch {
                 isProcessingMedia = true
-                profileError = null
-                val encoded = MediaEncodingHelper.compressImageToDataUrl(
+                mediaUploadError = null
+                val uploaded = CloudinaryUploader.uploadImage(
                     context = context,
                     uri = uri,
-                    maxDimension = 360,
-                    maxBase64Chars = 90_000,
+                    folder = CloudinaryUploader.FOLDER_AVATARS,
+                    maxDimension = 512,
                 )
                 isProcessingMedia = false
-                encoded.fold(
-                    onSuccess = { dataUrl -> draftAvatar = dataUrl },
+                uploaded.fold(
+                    onSuccess = { secureUrl -> draftAvatar = secureUrl },
                     onFailure = { err ->
-                        profileError = err.localizedMessage ?: "Could not compress selected avatar image. Try another photo."
+                        mediaUploadError = err.localizedMessage ?: "Could not upload avatar image."
                     },
                 )
             }
@@ -207,18 +228,18 @@ fun MoreScreen(
         if (uri != null) {
             scope.launch {
                 isProcessingMedia = true
-                profileError = null
-                val encoded = MediaEncodingHelper.compressImageToDataUrl(
+                mediaUploadError = null
+                val uploaded = CloudinaryUploader.uploadImage(
                     context = context,
                     uri = uri,
-                    maxDimension = 720,
-                    maxBase64Chars = 110_000,
+                    folder = CloudinaryUploader.FOLDER_BANNERS,
+                    maxDimension = 1280,
                 )
                 isProcessingMedia = false
-                encoded.fold(
-                    onSuccess = { dataUrl -> draftBanner = dataUrl },
+                uploaded.fold(
+                    onSuccess = { secureUrl -> draftBanner = secureUrl },
                     onFailure = { err ->
-                        profileError = err.localizedMessage ?: "Could not compress selected banner image. Try another photo."
+                        mediaUploadError = err.localizedMessage ?: "Could not upload banner image."
                     },
                 )
             }
@@ -226,6 +247,11 @@ fun MoreScreen(
     }
 
     var activeSheet by remember { mutableStateOf<MoreCategorySheet?>(null) }
+    androidx.compose.runtime.LaunchedEffect(openByokSignal) {
+        if (openByokSignal > 0) {
+            activeSheet = MoreCategorySheet.BYOK
+        }
+    }
     var showSnapshotDialog by remember { mutableStateOf(false) }
     var showJsonImportDialog by remember { mutableStateOf(false) }
     var showClearCacheConfirm by remember { mutableStateOf(false) }
@@ -458,6 +484,26 @@ fun MoreScreen(
                                     Text("Choose Banner")
                                 }
                             }
+                            if (isProcessingMedia) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    Text(
+                                        text = "Uploading image to Cloudinary…",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ext.mutedText,
+                                    )
+                                }
+                            }
+                            if (mediaUploadError != null) {
+                                Text(
+                                    text = mediaUploadError.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
                             val bannerPresets = remember {
                                 listOf(
                                     "" to "Cinema",
@@ -558,6 +604,7 @@ fun MoreScreen(
                                     onClick = {
                                         editingProfile = false
                                         profileError = null
+                                        mediaUploadError = null
                                     },
                                     enabled = !isSavingProfile,
                                     modifier = Modifier.heightIn(min = 48.dp),
@@ -589,7 +636,7 @@ fun MoreScreen(
                                 ) {
                                     Text(
                                         when {
-                                            isProcessingMedia -> "Processing…"
+                                            isProcessingMedia -> "Uploading…"
                                             isSavingProfile -> "Saving…"
                                             else -> "Save Look"
                                         },
@@ -639,9 +686,35 @@ fun MoreScreen(
             }
         }
 
-        // 2. Theme & Visual Style
+        // 2. AI Search (BYOK Provider & Search Preferences)
         item {
-            MoreSectionCard(title = "THEME & LOOK") {
+            MoreSectionCard(title = "AI SEARCH") {
+                val usingByok = prefs.byokProvider != ByokProvider.BUILT_IN && prefs.byokProvider in configuredByokProviders
+                SettingsNavigationRow(
+                    icon = Icons.Outlined.Key,
+                    title = "AI Provider & API Key (BYOK)",
+                    subtitle = "$activeAiProviderLabel · Encrypted on-device",
+                    trailingBadge = if (usingByok) "BYOK" else "BUILT-IN",
+                    onClick = { activeSheet = MoreCategorySheet.BYOK },
+                    testTag = "open_byok_sheet",
+                )
+                HorizontalDivider(color = ext.hairlineBorder)
+                SettingsNavigationRow(
+                    icon = Icons.Outlined.AutoAwesome,
+                    title = "Match Threshold & Queue Preferences",
+                    subtitle = "${prefs.aiMatchThreshold}% minimum match · ${
+                        if (prefs.aiIncludePlanToWatch) "Includes queue" else "Watched only"
+                    }",
+                    onClick = { activeSheet = MoreCategorySheet.AI },
+                    testTag = "open_ai_sheet",
+                )
+            }
+        }
+
+        // 3. Settings (Appearance, Display & Layout, Accessibility & Privacy)
+        item {
+            MoreSectionCard(title = "SETTINGS") {
+                Text("APPEARANCE & THEME", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -654,7 +727,6 @@ fun MoreScreen(
                         )
                     }
                 }
-
                 HorizontalDivider(color = ext.hairlineBorder)
                 SettingsSwitchItem(
                     title = "Grayscale Artwork",
@@ -663,12 +735,7 @@ fun MoreScreen(
                     onCheckedChange = { c -> onUpdatePreferences { it.copy(grayscaleArtwork = c) } },
                     testTag = "toggle_grayscale",
                 )
-            }
-        }
-
-        // 3. Preferences Hub
-        item {
-            MoreSectionCard(title = "PREFERENCES") {
+                HorizontalDivider(color = ext.hairlineBorder)
                 SettingsNavigationRow(
                     icon = Icons.Outlined.GridView,
                     title = "Display & Layout",
@@ -688,16 +755,6 @@ fun MoreScreen(
                     }",
                     onClick = { activeSheet = MoreCategorySheet.ACCESSIBILITY },
                     testTag = "open_accessibility_sheet",
-                )
-                HorizontalDivider(color = ext.hairlineBorder)
-                SettingsNavigationRow(
-                    icon = Icons.Outlined.AutoAwesome,
-                    title = "AI & Story Search",
-                    subtitle = "${prefs.aiMatchThreshold}% minimum match · ${
-                        if (prefs.aiIncludePlanToWatch) "Includes queue" else "Watched only"
-                    }",
-                    onClick = { activeSheet = MoreCategorySheet.AI },
-                    testTag = "open_ai_sheet",
                 )
             }
         }
@@ -811,6 +868,22 @@ fun MoreScreen(
         MoreCategorySheet.AI -> AiPreferencesSheet(
             prefs = prefs,
             onUpdatePreferences = onUpdatePreferences,
+            onDismiss = { activeSheet = null },
+        )
+        MoreCategorySheet.BYOK -> ByokConfigSheet(
+            prefs = prefs,
+            configuredProviders = configuredByokProviders,
+            availableModels = availableByokModels,
+            isFetchingModels = isFetchingByokModels,
+            modelsStatus = byokModelsStatus,
+            testStatus = byokTestStatus,
+            isTesting = isTestingByok,
+            onFetchModels = onFetchByokModels,
+            onClearModelsState = onClearByokModelsState,
+            onSaveConfig = onSaveByokConfig,
+            onDeleteKey = onDeleteByokKey,
+            onTestConnection = onTestByokConnection,
+            onClearTestStatus = onClearByokTestStatus,
             onDismiss = { activeSheet = null },
         )
         MoreCategorySheet.SYNC -> SyncAndCacheSheet(

@@ -279,10 +279,16 @@ class MonologSyncRepository(
     }
 
     suspend fun ensureSeeded() {
-        val alreadySeeded = prefsStore.isSeededFlow(currentUserId).first()
-        if (alreadySeeded) return
-
         val currentPrefs = prefsStore.observePreferences(currentUserId).first()
+        val authEmail = auth.currentUser?.email.orEmpty()
+        val alreadySeeded = prefsStore.isSeededFlow(currentUserId).first()
+        if (alreadySeeded) {
+            if (!currentPrefs.offlineModeEnabled && authEmail.isNotBlank() && currentPrefs.handle.isNotBlank()) {
+                ensureUsernameRegistered(currentPrefs.handle, authEmail)
+            }
+            return
+        }
+
         val remoteDoc = runCatching {
             db.collection("users").document(currentUserId).get().await()
         }.getOrNull()
@@ -315,6 +321,9 @@ class MonologSyncRepository(
                 prefsStore.updatePreferences(currentUserId, restoredPrefs)
                 prefsStore.markSeeded(currentUserId, true)
                 if (!restoredPrefs.offlineModeEnabled) {
+                    if (authEmail.isNotBlank() && restoredPrefs.handle.isNotBlank()) {
+                        ensureUsernameRegistered(restoredPrefs.handle, authEmail)
+                    }
                     pushPublicProfile(restoredPrefs, 0, 0)
                 }
                 return
@@ -337,6 +346,9 @@ class MonologSyncRepository(
         prefsStore.updatePreferences(currentUserId, seededPrefs)
         prefsStore.markSeeded(currentUserId, true)
         if (!seededPrefs.offlineModeEnabled) {
+            if (authEmail.isNotBlank() && seededPrefs.handle.isNotBlank()) {
+                ensureUsernameRegistered(seededPrefs.handle, authEmail)
+            }
             pushProfileToFirestore(seededPrefs)
             pushPublicProfile(seededPrefs, 0, 0)
         }
@@ -1021,6 +1033,47 @@ class MonologSyncRepository(
         }
     }
 
+    suspend fun ensureUsernameRegistered(handleRaw: String, email: String): Result<Unit> {
+        val handleKey = normalizeHandleKey(handleRaw)
+        if (!isValidHandleKey(handleKey)) return Result.success(Unit)
+        val cleanEmail = email.trim().lowercase()
+        if (cleanEmail.isBlank() || !cleanEmail.contains("@")) return Result.success(Unit)
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("usernames").document(handleKey)
+            db.runTransaction { tx ->
+                val snap = tx.get(docRef)
+                if (!snap.exists()) {
+                    tx.set(
+                        docRef,
+                        mapOf(
+                            "userId" to uid,
+                            "handle" to handleKey,
+                            "email" to cleanEmail,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        ),
+                    )
+                } else if (snap.getString("userId") == uid && snap.getString("email") != cleanEmail) {
+                    tx.set(
+                        docRef,
+                        mapOf(
+                            "userId" to uid,
+                            "handle" to handleKey,
+                            "email" to cleanEmail,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        ),
+                    )
+                }
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("MonologSync", "Could not backfill username @$handleKey: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
     fun observePublicProfiles(): Flow<List<PublicUserProfile>> =
         db.collection("publicProfiles")
             .snapshots()
@@ -1380,6 +1433,48 @@ class MonologSyncRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCommunityPost(thread: DiscussionThread): Result<Unit> {
+        val docId = sanitizeDocId(thread.id)
+        val path = "communityPosts/$docId"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("communityPosts").document(docId)
+            val safeMediaUrl = sanitizeMediaForFirestore(thread.mediaAttachmentUrl)
+            val safeMediaType = if (safeMediaUrl.isBlank() && thread.mediaAttachmentType == PostMediaType.IMAGE) {
+                PostMediaType.NONE.name
+            } else {
+                thread.mediaAttachmentType.name
+            }
+            val safeAvatar = sanitizeMediaForFirestore(thread.authorAvatar)
+            docRef.update(
+                mapOf(
+                    "userId" to uid,
+                    "mediaId" to thread.mediaId.take(128),
+                    "mediaTitle" to thread.mediaTitle.take(180),
+                    "mediaType" to thread.mediaType.label,
+                    "title" to thread.title.trim().take(140).ifBlank { "Untitled Post" },
+                    "body" to thread.body.trim().take(4000).ifBlank { " " },
+                    "authorName" to thread.authorName.trim().take(50).ifBlank { "Archivist" },
+                    "authorHandle" to thread.authorHandle.trim().take(32).ifBlank { "@monolog" },
+                    "authorAvatar" to safeAvatar,
+                    "mediaAttachmentType" to safeMediaType,
+                    "mediaAttachmentUrl" to safeMediaUrl,
+                    "hasSpoiler" to thread.hasSpoiler,
+                    "upvoteCount" to thread.upvoteCount.coerceAtLeast(0).toLong(),
+                    "upvotedByUser" to false,
+                    "replyCount" to thread.replyCount.coerceAtLeast(0).toLong(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }

@@ -18,15 +18,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -48,8 +48,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -70,6 +72,7 @@ import com.example.data.model.PublicUserProfile
 import com.example.data.model.ViewMode
 import com.example.data.remote.AiSearchRepository
 import com.example.data.remote.AppUpdateUiState
+import com.example.data.remote.ByokKeyVault
 import com.example.data.remote.CatalogRepository
 import com.example.data.remote.MonologAppUpdateController
 import com.example.data.remote.MonologSyncRepository
@@ -120,12 +123,14 @@ class MainActivity : ComponentActivity() {
                                 val db = MonologDatabase.getInstance(appContext)
                                 val syncRepo = MonologSyncRepository(appContext, user.uid)
                                 val catalogRepo = CatalogRepository(db.monologDao())
+                                val byokKeyVault = ByokKeyVault(appContext)
                                 MonologViewModel(
                                     syncRepository = syncRepo,
                                     catalogRepository = catalogRepo,
                                     aiRepository = AiSearchRepository(),
                                     portabilityService = PortabilityService(),
                                     currentUserId = user.uid,
+                                    byokKeyVault = byokKeyVault,
                                 )
                             }
                         },
@@ -147,7 +152,7 @@ private data class NavTabItem(
 private val NAV_TABS = listOf(
     NavTabItem(MainTab.EXPLORE, Icons.Filled.Explore, Icons.Outlined.Explore, "nav_explore"),
     NavTabItem(MainTab.FOLDERS, Icons.Filled.Folder, Icons.Outlined.Folder, "nav_folders"),
-    NavTabItem(MainTab.AI_SEARCH, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_ai_search"),
+    NavTabItem(MainTab.AI_SEARCH, Icons.Filled.Search, Icons.Outlined.Search, "nav_ai_search"),
     NavTabItem(MainTab.DISCUSSION, Icons.Filled.Forum, Icons.Outlined.Forum, "nav_discussion"),
     NavTabItem(MainTab.MORE, Icons.Filled.Tune, Icons.Outlined.Tune, "nav_more"),
 )
@@ -180,6 +185,22 @@ private fun MonologAppShell(viewModel: MonologViewModel) {
     val aiFilter by viewModel.aiFilter.collectAsStateWithLifecycle()
     val aiQuery by viewModel.aiQuery.collectAsStateWithLifecycle()
     val aiSearchState by viewModel.aiSearchState.collectAsStateWithLifecycle()
+    val searchHubMode by viewModel.searchHubMode.collectAsStateWithLifecycle()
+    val searchCategoryTab by viewModel.searchCategoryTab.collectAsStateWithLifecycle()
+    val unifiedSearchQuery by viewModel.unifiedSearchQuery.collectAsStateWithLifecycle()
+    val unifiedFilmResults by viewModel.unifiedFilmResults.collectAsStateWithLifecycle()
+    val unifiedPeopleResults by viewModel.unifiedPeopleResults.collectAsStateWithLifecycle()
+    val isUnifiedSearching by viewModel.isUnifiedSearching.collectAsStateWithLifecycle()
+    val configuredByokProviders by viewModel.configuredByokProviders.collectAsStateWithLifecycle()
+    val availableByokModels by viewModel.availableByokModels.collectAsStateWithLifecycle()
+    val isFetchingByokModels by viewModel.isFetchingByokModels.collectAsStateWithLifecycle()
+    val byokModelsStatus by viewModel.byokModelsStatus.collectAsStateWithLifecycle()
+    val byokTestStatus by viewModel.byokTestStatus.collectAsStateWithLifecycle()
+    val isTestingByok by viewModel.isTestingByok.collectAsStateWithLifecycle()
+    var openByokSignal by remember { mutableIntStateOf(0) }
+    val activeAiProviderLabel = remember(prefs.byokProvider, prefs.openCodePlan, prefs.byokModel, configuredByokProviders) {
+        viewModel.activeAiProviderLabel(prefs)
+    }
 
     val publicProfiles by viewModel.publicProfiles.collectAsStateWithLifecycle()
     val publicCollections by viewModel.publicCollections.collectAsStateWithLifecycle()
@@ -411,16 +432,43 @@ private fun MonologAppShell(viewModel: MonologViewModel) {
                             )
 
                             MainTab.AI_SEARCH -> AiSearchScreen(
+                                hubMode = searchHubMode,
+                                categoryTab = searchCategoryTab,
+                                unifiedQuery = unifiedSearchQuery,
+                                unifiedFilmResults = unifiedFilmResults,
+                                unifiedPeopleResults = unifiedPeopleResults,
+                                isUnifiedSearching = isUnifiedSearching,
+                                currentUserId = viewModel.currentUserId,
+                                catalog = cachedMedia,
+                                mediaById = mediaById,
+                                playlists = playlists,
+                                publicCollections = publicCollections,
+                                publicReviews = publicReviews,
+                                publicProfiles = publicProfiles,
                                 query = aiQuery,
                                 filter = aiFilter,
                                 uiState = aiSearchState,
                                 mediaStates = mediaStates,
                                 prefs = prefs,
+                                activeAiProviderLabel = activeAiProviderLabel,
+                                onSelectHubMode = viewModel::setSearchHubMode,
+                                onSelectCategoryTab = viewModel::setSearchCategoryTab,
+                                onUnifiedQueryChange = viewModel::setUnifiedSearchQuery,
+                                onRunUnifiedSearch = { q -> viewModel.runUnifiedSearch(q, debounce = false) },
                                 onQueryChange = viewModel::setAiQuery,
                                 onRunSearch = viewModel::runAiStorySearch,
                                 onUpdateFilter = viewModel::updateAiFilter,
                                 onResetFilters = viewModel::resetAiFilters,
                                 onOpenDetail = { viewModel.openMediaDetail(it) },
+                                onStatusChange = viewModel::setMediaStatus,
+                                onTogglePlaylist = viewModel::toggleMediaInPlaylist,
+                                onOpenArtist = { viewModel.openArtistProfile(it) },
+                                onOpenPublicProfile = { viewModel.openPublicProfile(it) },
+                                onOpenPublicCollection = { viewModel.openPublicCollection(it) },
+                                onOpenAiSettings = {
+                                    openByokSignal++
+                                    viewModel.selectTab(MainTab.MORE)
+                                },
                             )
 
                             MainTab.DISCUSSION -> DiscussionScreen(
@@ -444,6 +492,7 @@ private fun MonologAppShell(viewModel: MonologViewModel) {
                                 onSelectThread = viewModel::openDiscussionThread,
                                 onSearchTitlesForPicker = viewModel::searchTitlesForDiscussionPicker,
                                 onCreateDiscussion = viewModel::createDiscussion,
+                                onUpdatePost = viewModel::updateDiscussionPost,
                                 onDeletePost = viewModel::deleteDiscussionPost,
                                 onToggleUpvote = viewModel::toggleDiscussionUpvote,
                                 onAddReply = viewModel::addComment,
@@ -488,6 +537,20 @@ private fun MonologAppShell(viewModel: MonologViewModel) {
                                 onOpenMediaDetail = { viewModel.openMediaDetail(it) },
                                 onUpdateProfileLook = viewModel::updateProfileLook,
                                 onOpenMyPublicProfile = { viewModel.openPublicProfile(viewModel.currentUserId) },
+                                configuredByokProviders = configuredByokProviders,
+                                availableByokModels = availableByokModels,
+                                isFetchingByokModels = isFetchingByokModels,
+                                byokModelsStatus = byokModelsStatus,
+                                activeAiProviderLabel = activeAiProviderLabel,
+                                byokTestStatus = byokTestStatus,
+                                isTestingByok = isTestingByok,
+                                onFetchByokModels = viewModel::fetchByokModels,
+                                onClearByokModelsState = viewModel::clearByokModelsState,
+                                onSaveByokConfig = viewModel::saveByokConfig,
+                                onDeleteByokKey = viewModel::deleteByokKey,
+                                onTestByokConnection = viewModel::testByokConnection,
+                                onClearByokTestStatus = viewModel::clearByokTestStatus,
+                                openByokSignal = openByokSignal,
                                 appUpdateState = appUpdateState,
                                 onCheckForUpdates = {
                                     updateController.checkForUpdates(
@@ -507,7 +570,9 @@ private fun MonologAppShell(viewModel: MonologViewModel) {
             }
 
             // Global Title Detail Modal Bottom Sheet
-            val activeMedia = selectedMediaId?.let { mediaById[it] }
+            val activeMedia = selectedMediaId?.let { id ->
+                mediaById[id] ?: unifiedFilmResults.firstOrNull { it.id == id }
+            }
             if (activeMedia != null) {
                 TitleDetailSheet(
                     entry = activeMedia,
@@ -536,7 +601,9 @@ private fun MonologAppShell(viewModel: MonologViewModel) {
             }
 
             // Global Artist Profile Modal Bottom Sheet
-            val activeArtist = selectedArtistId?.let { artistById[it] }
+            val activeArtist = selectedArtistId?.let { id ->
+                artistById[id] ?: unifiedPeopleResults.firstOrNull { it.id == id }
+            }
             if (activeArtist != null) {
                 ArtistProfileSheet(
                     artist = activeArtist,

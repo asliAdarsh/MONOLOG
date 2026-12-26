@@ -9,7 +9,9 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.model.ByokProvider
 import com.example.data.model.MonologThemeMode
+import com.example.data.model.OpenCodePlan
 import com.example.data.model.ProfileFrameStyle
 import com.example.data.model.SortOrder
 import com.example.data.model.UserPreferences
@@ -47,6 +49,10 @@ class PreferencesStore(context: Context) {
             aiMatchThreshold = prefs[intPreferencesKey("${p}ai_threshold")] ?: 35,
             aiIncludePlanToWatch = prefs[booleanPreferencesKey("${p}ai_include_ptw")] ?: true,
             offlineModeEnabled = prefs[booleanPreferencesKey("${p}offline_mode")] ?: false,
+            byokProvider = ByokProvider.fromName(prefs[stringPreferencesKey("${p}byok_provider")]),
+            openCodePlan = OpenCodePlan.fromName(prefs[stringPreferencesKey("${p}byok_opencode_plan")]),
+            byokModel = prefs[stringPreferencesKey("${p}byok_model")] ?: "",
+            byokCustomBaseUrl = prefs[stringPreferencesKey("${p}byok_custom_base_url")] ?: "",
         )
     }
 
@@ -72,6 +78,10 @@ class PreferencesStore(context: Context) {
             prefs[intPreferencesKey("${p}ai_threshold")] = prefsModel.aiMatchThreshold
             prefs[booleanPreferencesKey("${p}ai_include_ptw")] = prefsModel.aiIncludePlanToWatch
             prefs[booleanPreferencesKey("${p}offline_mode")] = prefsModel.offlineModeEnabled
+            prefs[stringPreferencesKey("${p}byok_provider")] = prefsModel.byokProvider.name
+            prefs[stringPreferencesKey("${p}byok_opencode_plan")] = prefsModel.openCodePlan.name
+            prefs[stringPreferencesKey("${p}byok_model")] = prefsModel.byokModel
+            prefs[stringPreferencesKey("${p}byok_custom_base_url")] = prefsModel.byokCustomBaseUrl
         }
     }
 

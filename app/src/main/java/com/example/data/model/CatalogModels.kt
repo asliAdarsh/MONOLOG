@@ -25,6 +25,31 @@ data class MediaEntry(
     val rottenTomatoesScore: String = "",
     val metacriticScore: String = "",
     val externalRatingsHydrated: Boolean = false,
+    val trailerUrl: String = "",
+    val trailerLabel: String = "",
+    val relatedItems: List<RelatedMediaItem> = emptyList(),
+    val castMembers: List<CreditMember> = emptyList(),
+    val crewMembers: List<CreditMember> = emptyList(),
+)
+
+data class RelatedMediaItem(
+    val id: String,
+    val title: String,
+    val subtitle: String = "",
+    val mediaType: MediaType = MediaType.MOVIE,
+    val posterUrl: String = "",
+    val releaseYear: Int = 0,
+    val relationType: String = "Related",
+    val isNavigable: Boolean = true,
+)
+
+data class CreditMember(
+    val artistId: String,
+    val name: String,
+    val role: String = "",
+    val department: String = "",
+    val profileImageUrl: String = "",
+    val isCrew: Boolean = false,
 )
 
 data class ArtistProfile(
@@ -155,6 +180,10 @@ data class UserPreferences(
     val aiMatchThreshold: Int = 35,
     val aiIncludePlanToWatch: Boolean = true,
     val offlineModeEnabled: Boolean = false,
+    val byokProvider: ByokProvider = ByokProvider.BUILT_IN,
+    val openCodePlan: OpenCodePlan = OpenCodePlan.ZEN,
+    val byokModel: String = "",
+    val byokCustomBaseUrl: String = "",
 )
 
 data class ExploreFilterState(
@@ -178,7 +207,6 @@ data class ExploreFilterState(
             minRating,
             yearFrom,
             yearTo,
-            sortOrder.takeIf { it != SortOrder.DEFAULT },
         ).size
 }
 

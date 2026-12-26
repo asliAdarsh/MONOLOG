@@ -2,9 +2,11 @@ package com.example.data.remote
 
 import com.example.BuildConfig
 import com.example.data.model.ArtistProfile
+import com.example.data.model.CreditMember
 import com.example.data.model.ExploreFilterState
 import com.example.data.model.MediaEntry
 import com.example.data.model.MediaType
+import com.example.data.model.RelatedMediaItem
 import com.example.data.model.SortOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -386,7 +388,7 @@ class TmdbClient(
             val url = "$BASE_URL/movie/$tmdbId".toHttpUrl().newBuilder()
                 .addQueryParameter("api_key", apiKey)
                 .addQueryParameter("language", "en-US")
-                .addQueryParameter("append_to_response", "credits,watch/providers,recommendations,external_ids")
+                .addQueryParameter("append_to_response", "credits,watch/providers,recommendations,external_ids,videos")
                 .build()
                 .toString()
             val root = executeGetJson(url)
@@ -407,54 +409,151 @@ class TmdbClient(
             val castArr = creditsObj?.optJSONArray("cast") ?: JSONArray()
 
             val artists = mutableListOf<ArtistProfile>()
+            val castMembers = mutableListOf<CreditMember>()
+            val crewMembers = mutableListOf<CreditMember>()
             var directorName = "Unknown Director"
             val entryId = "tmdb_m_$tmdbId"
 
-            for (i in 0 until crewArr.length()) {
-                val c = crewArr.optJSONObject(i) ?: continue
-                if (c.optString("job") == "Director") {
-                    directorName = c.optString("name").ifBlank { directorName }
-                    val pid = c.optLong("id", 0L)
-                    if (pid > 0L) {
+            val seenCrew = mutableSetOf<String>()
+            val importantCrewJobs = setOf(
+                "Director", "Writer", "Screenplay", "Story", "Creator",
+                "Director of Photography", "Cinematography", "Original Music Composer",
+                "Composer", "Producer", "Executive Producer", "Editor",
+            )
+            val prioritizedCrew = (0 until crewArr.length())
+                .mapNotNull { crewArr.optJSONObject(it) }
+                .sortedBy { c ->
+                    when (c.optString("job")) {
+                        "Director" -> 0
+                        "Writer", "Screenplay", "Story" -> 1
+                        "Director of Photography", "Cinematography" -> 2
+                        "Original Music Composer", "Composer" -> 3
+                        "Editor" -> 4
+                        "Producer", "Executive Producer" -> 5
+                        else -> 6
+                    }
+                }
+            for (c in prioritizedCrew) {
+                val job = c.optString("job").ifBlank { c.optString("department").ifBlank { "Crew" } }
+                val name = c.optString("name").trim()
+                val pid = c.optLong("id", 0L)
+                if (name.isBlank()) continue
+                if (job == "Director" && directorName == "Unknown Director") {
+                    directorName = name
+                }
+                val key = "${pid}_$job"
+                if (crewMembers.size < 30 && (job in importantCrewJobs || crewMembers.size < 12) && seenCrew.add(key)) {
+                    val img = buildPosterUrl(c.optString("profile_path"))
+                    val artistId = if (pid > 0L) "tmdb_p_$pid" else ""
+                    crewMembers.add(
+                        CreditMember(
+                            artistId = artistId,
+                            name = name,
+                            role = job,
+                            department = c.optString("department").ifBlank { job },
+                            profileImageUrl = img,
+                            isCrew = true,
+                        ),
+                    )
+                    if (pid > 0L && artists.none { it.id == artistId }) {
                         artists.add(
                             ArtistProfile(
-                                id = "tmdb_p_$pid",
-                                name = directorName,
-                                primaryRole = "Director",
+                                id = artistId,
+                                name = name,
+                                primaryRole = job,
                                 biography = "Tap to load full TMDB biography & credits.",
                                 credits = listOf(entryId),
-                                profileImageUrl = buildPosterUrl(c.optString("profile_path")),
+                                profileImageUrl = img,
                             ),
                         )
                     }
-                    break
                 }
             }
 
-            for (i in 0 until minOf(6, castArr.length())) {
+            for (i in 0 until minOf(30, castArr.length())) {
                 val actor = castArr.optJSONObject(i) ?: continue
                 val pid = actor.optLong("id", 0L)
-                val name = actor.optString("name")
-                if (pid > 0L && name.isNotBlank() && artists.none { it.id == "tmdb_p_$pid" }) {
+                val name = actor.optString("name").trim()
+                if (name.isBlank()) continue
+                val img = buildPosterUrl(actor.optString("profile_path"))
+                val role = actor.optString("character").ifBlank { "Actor" }
+                val artistId = if (pid > 0L) "tmdb_p_$pid" else ""
+                castMembers.add(
+                    CreditMember(
+                        artistId = artistId,
+                        name = name,
+                        role = role,
+                        department = "Acting",
+                        profileImageUrl = img,
+                        isCrew = false,
+                    ),
+                )
+                if (pid > 0L && artists.none { it.id == artistId }) {
                     artists.add(
                         ArtistProfile(
-                            id = "tmdb_p_$pid",
+                            id = artistId,
                             name = name,
-                            primaryRole = actor.optString("character").ifBlank { "Actor" },
+                            primaryRole = role,
                             biography = "Tap to load full TMDB biography & credits.",
                             credits = listOf(entryId),
-                            profileImageUrl = buildPosterUrl(actor.optString("profile_path")),
+                            profileImageUrl = img,
                         ),
                     )
                 }
             }
 
+            val relatedEntries = mutableListOf<MediaEntry>()
+            val relatedItems = mutableListOf<RelatedMediaItem>()
+            val collectionObj = root.optJSONObject("belongs_to_collection")
+            val collectionId = collectionObj?.optLong("id", 0L) ?: 0L
+            if (collectionId > 0L) {
+                runCatching {
+                    val colUrl = "$BASE_URL/collection/$collectionId".toHttpUrl().newBuilder()
+                        .addQueryParameter("api_key", apiKey)
+                        .addQueryParameter("language", "en-US")
+                        .build()
+                        .toString()
+                    val colRoot = executeGetJson(colUrl)
+                    val partsArr = colRoot.optJSONArray("parts") ?: JSONArray()
+                    val colName = colRoot.optString("name").ifBlank { "Franchise" }
+                    val parts = (0 until partsArr.length())
+                        .mapNotNull { partsArr.optJSONObject(it) }
+                        .filter { it.optLong("id", 0L) != tmdbId && it.optLong("id", 0L) > 0L }
+                        .sortedBy { it.optString("release_date").ifBlank { "9999" } }
+                    for (part in parts) {
+                        val parsed = parseMovieSummary(part, null)
+                        relatedEntries.add(parsed)
+                        relatedItems.add(
+                            RelatedMediaItem(
+                                id = parsed.id,
+                                title = parsed.title,
+                                subtitle = listOfNotNull(
+                                    parsed.releaseYear.takeIf { it > 0 }?.toString(),
+                                    colName,
+                                ).joinToString(" · "),
+                                mediaType = MediaType.MOVIE,
+                                posterUrl = parsed.posterUrl,
+                                releaseYear = parsed.releaseYear,
+                                relationType = "Franchise",
+                                isNavigable = true,
+                            ),
+                        )
+                    }
+                }
+            }
+
+            val (trailerUrl, trailerLabel) = extractYouTubeTrailer(root.optJSONObject("videos"))
             val providers = extractWatchProvider(root.optJSONObject("watch/providers"))
             val recsArr = root.optJSONObject("recommendations")?.optJSONArray("results") ?: JSONArray()
+            val relatedIds = relatedItems.map { it.id }.toSet()
             val similarEntries = buildList {
-                for (i in 0 until minOf(6, recsArr.length())) {
+                for (i in 0 until recsArr.length()) {
+                    if (size >= 10) break
                     val rec = recsArr.optJSONObject(i) ?: continue
-                    add(parseMovieSummary(rec, null))
+                    val parsed = parseMovieSummary(rec, null)
+                    if (parsed.id !in relatedIds && parsed.id != entryId) {
+                        add(parsed)
+                    }
                 }
             }
 
@@ -485,9 +584,14 @@ class TmdbClient(
                 imdbId = imdbId,
                 originalLanguage = root.optString("original_language").orEmpty(),
                 popularity = root.optDouble("popularity", 0.0),
+                trailerUrl = trailerUrl,
+                trailerLabel = trailerLabel,
+                relatedItems = relatedItems,
+                castMembers = castMembers,
+                crewMembers = crewMembers,
             )
 
-            Result.success(HydratedMediaResult(entry, artists, similarEntries))
+            Result.success(HydratedMediaResult(entry, artists, relatedEntries + similarEntries))
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -499,7 +603,7 @@ class TmdbClient(
             val url = "$BASE_URL/tv/$tmdbId".toHttpUrl().newBuilder()
                 .addQueryParameter("api_key", apiKey)
                 .addQueryParameter("language", "en-US")
-                .addQueryParameter("append_to_response", "credits,watch/providers,recommendations,external_ids")
+                .addQueryParameter("append_to_response", "credits,watch/providers,recommendations,external_ids,videos")
                 .build()
                 .toString()
             val root = executeGetJson(url)
@@ -522,51 +626,145 @@ class TmdbClient(
 
             val entryId = "tmdb_tv_$tmdbId"
             val artists = mutableListOf<ArtistProfile>()
+            val castMembers = mutableListOf<CreditMember>()
+            val crewMembers = mutableListOf<CreditMember>()
             val creatorsArr = root.optJSONArray("created_by") ?: JSONArray()
             var creatorName = "Series Creator"
-            if (creatorsArr.length() > 0) {
-                val c = creatorsArr.optJSONObject(0)
-                if (c != null) {
-                    creatorName = c.optString("name").ifBlank { creatorName }
-                    val pid = c.optLong("id", 0L)
-                    if (pid > 0L) {
-                        artists.add(
-                            ArtistProfile(
-                                id = "tmdb_p_$pid",
-                                name = creatorName,
-                                primaryRole = "Creator",
-                                biography = "Tap to load full TMDB biography & credits.",
-                                credits = listOf(entryId),
-                                profileImageUrl = buildPosterUrl(c.optString("profile_path")),
-                            ),
-                        )
-                    }
-                }
-            }
-
-            val castArr = root.optJSONObject("credits")?.optJSONArray("cast") ?: JSONArray()
-            for (i in 0 until minOf(6, castArr.length())) {
-                val actor = castArr.optJSONObject(i) ?: continue
-                val pid = actor.optLong("id", 0L)
-                val name = actor.optString("name")
-                if (pid > 0L && name.isNotBlank() && artists.none { it.id == "tmdb_p_$pid" }) {
+            for (i in 0 until creatorsArr.length()) {
+                val c = creatorsArr.optJSONObject(i) ?: continue
+                val name = c.optString("name").trim()
+                if (name.isBlank()) continue
+                if (i == 0) creatorName = name
+                val pid = c.optLong("id", 0L)
+                val img = buildPosterUrl(c.optString("profile_path"))
+                val artistId = if (pid > 0L) "tmdb_p_$pid" else ""
+                crewMembers.add(
+                    CreditMember(
+                        artistId = artistId,
+                        name = name,
+                        role = "Creator",
+                        department = "Creating",
+                        profileImageUrl = img,
+                        isCrew = true,
+                    ),
+                )
+                if (pid > 0L && artists.none { it.id == artistId }) {
                     artists.add(
                         ArtistProfile(
-                            id = "tmdb_p_$pid",
+                            id = artistId,
                             name = name,
-                            primaryRole = actor.optString("character").ifBlank { "Cast" },
+                            primaryRole = "Creator",
                             biography = "Tap to load full TMDB biography & credits.",
                             credits = listOf(entryId),
-                            profileImageUrl = buildPosterUrl(actor.optString("profile_path")),
+                            profileImageUrl = img,
                         ),
                     )
                 }
             }
 
+            val creditsObj = root.optJSONObject("credits")
+            val crewArr = creditsObj?.optJSONArray("crew") ?: JSONArray()
+            val seenCrew = crewMembers.map { "${it.artistId}_${it.role}" }.toMutableSet()
+            for (i in 0 until crewArr.length()) {
+                if (crewMembers.size >= 25) break
+                val c = crewArr.optJSONObject(i) ?: continue
+                val name = c.optString("name").trim()
+                val job = c.optString("job").ifBlank { c.optString("department").ifBlank { "Crew" } }
+                val pid = c.optLong("id", 0L)
+                val key = "${pid}_$job"
+                if (name.isBlank() || !seenCrew.add(key)) continue
+                val img = buildPosterUrl(c.optString("profile_path"))
+                val artistId = if (pid > 0L) "tmdb_p_$pid" else ""
+                crewMembers.add(
+                    CreditMember(
+                        artistId = artistId,
+                        name = name,
+                        role = job,
+                        department = c.optString("department").ifBlank { job },
+                        profileImageUrl = img,
+                        isCrew = true,
+                    ),
+                )
+                if (pid > 0L && artists.none { it.id == artistId }) {
+                    artists.add(
+                        ArtistProfile(
+                            id = artistId,
+                            name = name,
+                            primaryRole = job,
+                            biography = "Tap to load full TMDB biography & credits.",
+                            credits = listOf(entryId),
+                            profileImageUrl = img,
+                        ),
+                    )
+                }
+            }
+
+            val castArr = creditsObj?.optJSONArray("cast") ?: JSONArray()
+            for (i in 0 until minOf(30, castArr.length())) {
+                val actor = castArr.optJSONObject(i) ?: continue
+                val pid = actor.optLong("id", 0L)
+                val name = actor.optString("name").trim()
+                if (name.isBlank()) continue
+                val img = buildPosterUrl(actor.optString("profile_path"))
+                val role = actor.optString("character").ifBlank { "Cast" }
+                val artistId = if (pid > 0L) "tmdb_p_$pid" else ""
+                castMembers.add(
+                    CreditMember(
+                        artistId = artistId,
+                        name = name,
+                        role = role,
+                        department = "Acting",
+                        profileImageUrl = img,
+                        isCrew = false,
+                    ),
+                )
+                if (pid > 0L && artists.none { it.id == artistId }) {
+                    artists.add(
+                        ArtistProfile(
+                            id = artistId,
+                            name = name,
+                            primaryRole = role,
+                            biography = "Tap to load full TMDB biography & credits.",
+                            credits = listOf(entryId),
+                            profileImageUrl = img,
+                        ),
+                    )
+                }
+            }
+
+            val seasonsArr = root.optJSONArray("seasons") ?: JSONArray()
+            val showPoster = buildPosterUrl(root.optString("poster_path"))
+            val relatedItems = buildList {
+                for (i in 0 until seasonsArr.length()) {
+                    val s = seasonsArr.optJSONObject(i) ?: continue
+                    val seasonNum = s.optInt("season_number", -1)
+                    if (seasonNum < 0) continue
+                    val sName = s.optString("name").ifBlank { if (seasonNum == 0) "Specials" else "Season $seasonNum" }
+                    val epCount = s.optInt("episode_count", 0)
+                    val sYear = s.optString("air_date").take(4).toIntOrNull() ?: 0
+                    add(
+                        RelatedMediaItem(
+                            id = "${entryId}_s_$seasonNum",
+                            title = sName,
+                            subtitle = listOfNotNull(
+                                epCount.takeIf { it > 0 }?.let { "$it Eps" },
+                                sYear.takeIf { it > 0 }?.toString(),
+                            ).joinToString(" · "),
+                            mediaType = MediaType.TV_SHOW,
+                            posterUrl = buildPosterUrl(s.optString("poster_path")).ifBlank { showPoster },
+                            releaseYear = sYear,
+                            relationType = if (seasonNum == 0) "Special" else "Season",
+                            isNavigable = false,
+                        ),
+                    )
+                }
+            }
+
+            val (trailerUrl, trailerLabel) = extractYouTubeTrailer(root.optJSONObject("videos"))
             val providers = extractWatchProvider(root.optJSONObject("watch/providers"))
             val recsArr = root.optJSONObject("recommendations")?.optJSONArray("results") ?: JSONArray()
             val similarEntries = buildList {
-                for (i in 0 until minOf(6, recsArr.length())) {
+                for (i in 0 until minOf(10, recsArr.length())) {
                     val rec = recsArr.optJSONObject(i) ?: continue
                     add(parseTvSummary(rec, null))
                 }
@@ -588,7 +786,7 @@ class TmdbClient(
                 castIds = artists.map { it.id },
                 synopsis = root.optString("overview").ifBlank { "No synopsis available on TMDB." },
                 moodTags = genres.map { it.lowercase() },
-                posterUrl = buildPosterUrl(root.optString("poster_path")),
+                posterUrl = showPoster,
                 backdropUrl = buildBackdropUrl(root.optString("backdrop_path")),
                 editorialSubtitle = tagline.ifBlank { "$releaseYear · SERIES" },
                 similarIds = similarEntries.map { it.id },
@@ -597,12 +795,84 @@ class TmdbClient(
                 imdbId = imdbId,
                 originalLanguage = root.optString("original_language").orEmpty(),
                 popularity = root.optDouble("popularity", 0.0),
+                trailerUrl = trailerUrl,
+                trailerLabel = trailerLabel,
+                relatedItems = relatedItems,
+                castMembers = castMembers,
+                crewMembers = crewMembers,
             )
 
             Result.success(HydratedMediaResult(entry, artists, similarEntries))
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    suspend fun searchPeople(query: String, directorsOnly: Boolean = false): Result<List<ArtistProfile>> = withContext(Dispatchers.IO) {
+        if (!isConfigured()) return@withContext Result.failure(TmdbMissingKeyException())
+        val clean = query.trim()
+        if (clean.length < 2) return@withContext Result.success(emptyList())
+        try {
+            val url = "$BASE_URL/search/person".toHttpUrl().newBuilder()
+                .addQueryParameter("api_key", apiKey)
+                .addQueryParameter("language", "en-US")
+                .addQueryParameter("include_adult", "false")
+                .addQueryParameter("query", clean)
+                .build()
+                .toString()
+            val root = executeGetJson(url)
+            val results = root.optJSONArray("results") ?: JSONArray()
+            val list = buildList {
+                for (i in 0 until results.length()) {
+                    val obj = results.optJSONObject(i) ?: continue
+                    val pid = obj.optLong("id", 0L)
+                    val name = obj.optString("name").trim()
+                    if (pid <= 0L || name.isBlank()) continue
+                    val dept = obj.optString("known_for_department").ifBlank { "Filmmaker" }
+                    if (directorsOnly && !dept.equals("Directing", ignoreCase = true) && !dept.equals("Writing", ignoreCase = true)) {
+                        continue
+                    }
+                    val knownFor = obj.optJSONArray("known_for")?.let { arr ->
+                        (0 until minOf(3, arr.length()))
+                            .mapNotNull { arr.optJSONObject(it) }
+                            .mapNotNull { k -> k.optString("title").ifBlank { k.optString("name") }.takeIf { it.isNotBlank() } }
+                            .joinToString(" · ")
+                    }.orEmpty()
+                    add(
+                        ArtistProfile(
+                            id = "tmdb_p_$pid",
+                            name = name,
+                            primaryRole = if (dept.equals("Directing", ignoreCase = true)) "Director" else dept,
+                            biography = if (knownFor.isNotBlank()) "Known for: $knownFor" else "Tap to load full TMDB profile.",
+                            credits = emptyList(),
+                            profileImageUrl = buildPosterUrl(obj.optString("profile_path")),
+                            detailsHydrated = false,
+                        ),
+                    )
+                }
+            }
+            Result.success(list.take(24))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun extractYouTubeTrailer(videosObj: JSONObject?): Pair<String, String> {
+        val results = videosObj?.optJSONArray("results") ?: return "" to ""
+        val candidates = (0 until results.length()).mapNotNull { results.optJSONObject(it) }
+            .filter { it.optString("site").equals("YouTube", ignoreCase = true) && it.optString("key").isNotBlank() }
+        val chosen = candidates.firstOrNull {
+            it.optString("type").equals("Trailer", ignoreCase = true) && it.optBoolean("official", false)
+        } ?: candidates.firstOrNull {
+            it.optString("type").equals("Trailer", ignoreCase = true)
+        } ?: candidates.firstOrNull {
+            it.optString("type").equals("Teaser", ignoreCase = true)
+        } ?: candidates.firstOrNull()
+        if (chosen == null) return "" to ""
+        val key = chosen.optString("key").trim()
+        if (!key.matches(Regex("^[a-zA-Z0-9_-]{6,20}$"))) return "" to ""
+        val label = chosen.optString("name").ifBlank { "Watch Trailer" }
+        return "https://www.youtube.com/watch?v=$key" to label
     }
 
     suspend fun fetchPersonDetail(personId: Long): Result<Pair<ArtistProfile, List<MediaEntry>>> = withContext(Dispatchers.IO) {
