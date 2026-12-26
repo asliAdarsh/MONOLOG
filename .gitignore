@@ -28,3 +28,40 @@ debug.keystore.base64
 
 .android-preview/
 *-debug.log
+
+
+# Module & Gradle outputs
+**/build/
+app/build/
+.gradle/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Extra signing & secret files
+keystore.properties
+*.pepk
+*.p12
+*.pfx
+*.cer
+*.der
+*.base64
+.firebase/
+*-debug.log
+firebase-debug*.log
+firestore-debug*.log
+ui-debug-*.log
+
+# Tests & JS/Node (if running firestore.test.js locally)
+node_modules/
+coverage/
+test-results/
+.nyc_output/
+
+# OS & editor extras
+Thumbs.db
+desktop.ini
+.vscode/
+.fleet/
+*.swp
+*.orig
+*.apk
+*.aab
