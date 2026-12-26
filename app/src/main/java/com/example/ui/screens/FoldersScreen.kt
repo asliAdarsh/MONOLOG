@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,6 +25,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,13 +34,18 @@ import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
@@ -60,6 +67,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,7 +85,15 @@ import com.example.ui.components.HairlineBadge
 import com.example.ui.components.MediaGridCard
 import com.example.ui.components.MediaRowItem
 import com.example.ui.components.MonogramAvatar
+import com.example.ui.components.sharePublicCollection
 import com.example.ui.theme.LocalMonologColors
+
+private enum class CollectionFilter(val label: String) {
+    ALL("All"),
+    PRIVATE("Private"),
+    PUBLIC("Public"),
+    SAVED("Saved"),
+}
 
 private sealed interface ActiveCollectionView {
     data object Root : ActiveCollectionView
@@ -92,6 +108,7 @@ fun FoldersScreen(
     artists: List<ArtistProfile>,
     mediaStates: Map<String, UserMediaState>,
     playlists: List<PlaylistCollection>,
+    savedCollections: List<PlaylistCollection>,
     prefs: UserPreferences,
     onCreatePlaylist: (name: String, isPublic: Boolean, description: String) -> Unit,
     onUpdatePlaylistDetails: (PlaylistCollection, String, String, Boolean) -> Unit,
@@ -103,11 +120,15 @@ fun FoldersScreen(
     onStatusChange: (String, StatusTag?) -> Unit,
     onOpenDetail: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
+    onToggleSavedCollection: (PlaylistCollection) -> Unit,
+    onOpenPublicCollection: (PlaylistCollection) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalMonologColors.current
+    val context = LocalContext.current
     val mediaById = remember(catalog) { catalog.associateBy { it.id } }
     var sectionTab by remember { mutableIntStateOf(0) }
+    var collectionFilter by remember { mutableStateOf(CollectionFilter.ALL) }
     var activeView by remember { mutableStateOf<ActiveCollectionView>(ActiveCollectionView.Root) }
     var showEmptyTaxonomies by remember { mutableStateOf(false) }
     var isGridMode by remember { mutableStateOf(true) }
@@ -144,7 +165,7 @@ fun FoldersScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("COLLECTION", style = MaterialTheme.typography.headlineLarge)
                             Text(
-                                "${playlists.size} curated · ${playlists.count { it.isPublic }} public",
+                                "${playlists.size} curated · ${playlists.count { it.isPublic }} public · ${savedCollections.size} saved",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = ext.mutedText,
                             )
@@ -183,13 +204,114 @@ fun FoldersScreen(
 
                     when (sectionTab) {
                         0 -> {
-                            if (playlists.isEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CollectionFilter.entries.forEach { filter ->
+                                    val count = when (filter) {
+                                        CollectionFilter.ALL -> playlists.size
+                                        CollectionFilter.PRIVATE -> playlists.count { !it.isPublic }
+                                        CollectionFilter.PUBLIC -> playlists.count { it.isPublic }
+                                        CollectionFilter.SAVED -> savedCollections.size
+                                    }
+                                    val selected = collectionFilter == filter
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { collectionFilter = filter },
+                                        label = { Text("${filter.label} ($count)", style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                        ),
+                                        modifier = Modifier.testTag("collection_filter_${filter.name.lowercase()}"),
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            val filteredPlaylists = when (collectionFilter) {
+                                CollectionFilter.ALL -> playlists
+                                CollectionFilter.PRIVATE -> playlists.filter { !it.isPublic }
+                                CollectionFilter.PUBLIC -> playlists.filter { it.isPublic }
+                                CollectionFilter.SAVED -> emptyList()
+                            }
+                            val showingSaved = collectionFilter == CollectionFilter.SAVED
+                            if (showingSaved && savedCollections.isEmpty()) {
                                 EmptyCollectionCard(
-                                    title = "No collections yet",
-                                    subtitle = "Mix Movies, TV Shows, and Anime into private lists or publish them to Explore.",
-                                    buttonLabel = "Create First Collection",
+                                    title = "No saved collections yet",
+                                    subtitle = "Tap the bookmark on any public collection in Explore, Search, or a profile to save it here.",
+                                    buttonLabel = "Show My Collections",
+                                    onAction = { collectionFilter = CollectionFilter.ALL },
+                                )
+                            } else if (!showingSaved && filteredPlaylists.isEmpty()) {
+                                EmptyCollectionCard(
+                                    title = when (collectionFilter) {
+                                        CollectionFilter.PRIVATE -> "No private collections"
+                                        CollectionFilter.PUBLIC -> "No public collections"
+                                        else -> "No collections yet"
+                                    },
+                                    subtitle = if (collectionFilter == CollectionFilter.ALL) {
+                                        "Mix Movies, TV Shows, and Anime into private lists or publish them to Explore."
+                                    } else {
+                                        "Create or update a collection to change its visibility."
+                                    },
+                                    buttonLabel = "Create Collection",
                                     onAction = { showCreateDialog = true },
                                 )
+                            } else if (showingSaved && isGridMode) {
+                                BoxWithConstraints(modifier = Modifier.weight(1f)) {
+                                    val columns = if (maxWidth >= 600.dp) 3 else 2
+                                    LazyVerticalGrid(
+                                        columns = GridCells.Fixed(columns),
+                                        contentPadding = PaddingValues(bottom = 88.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        items(savedCollections, key = { it.id }) { pl ->
+                                            val posters = remember(pl.mediaIds, pl.posterUrls, mediaById) {
+                                                (pl.posterUrls + pl.mediaIds.mapNotNull { mediaById[it]?.posterUrl })
+                                                    .filter { it.isNotBlank() }
+                                                    .distinct()
+                                                    .take(4)
+                                            }
+                                            SavedCollectionGridCard(
+                                                playlist = pl,
+                                                posterUrls = posters,
+                                                grayscaleArtwork = prefs.grayscaleArtwork,
+                                                onOpen = { onOpenPublicCollection(pl) },
+                                                onShare = { sharePublicCollection(context, pl, mediaById) },
+                                                onRemoveSaved = { onToggleSavedCollection(pl) },
+                                            )
+                                        }
+                                    }
+                                }
+                            } else if (showingSaved) {
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(bottom = 88.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    items(savedCollections, key = { it.id }) { pl ->
+                                        val posters = remember(pl.mediaIds, pl.posterUrls, mediaById) {
+                                            (pl.posterUrls + pl.mediaIds.mapNotNull { mediaById[it]?.posterUrl })
+                                                .filter { it.isNotBlank() }
+                                                .distinct()
+                                                .take(4)
+                                        }
+                                        SavedCollectionListCard(
+                                            playlist = pl,
+                                            posterUrls = posters,
+                                            grayscaleArtwork = prefs.grayscaleArtwork,
+                                            onOpen = { onOpenPublicCollection(pl) },
+                                            onShare = { sharePublicCollection(context, pl, mediaById) },
+                                            onRemoveSaved = { onToggleSavedCollection(pl) },
+                                        )
+                                    }
+                                }
                             } else if (isGridMode) {
                                 BoxWithConstraints(modifier = Modifier.weight(1f)) {
                                     val columns = if (maxWidth >= 600.dp) 3 else 2
@@ -199,7 +321,7 @@ fun FoldersScreen(
                                         verticalArrangement = Arrangement.spacedBy(12.dp),
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
-                                        items(playlists, key = { it.id }) { pl ->
+                                        items(filteredPlaylists, key = { it.id }) { pl ->
                                             val posters = remember(pl.mediaIds, mediaById) {
                                                 pl.mediaIds.mapNotNull { mediaById[it]?.posterUrl?.takeIf(String::isNotBlank) }.take(4)
                                             }
@@ -226,7 +348,7 @@ fun FoldersScreen(
                                     contentPadding = PaddingValues(bottom = 88.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    items(playlists, key = { it.id }) { pl ->
+                                    items(filteredPlaylists, key = { it.id }) { pl ->
                                         val posters = remember(pl.mediaIds, mediaById) {
                                             pl.mediaIds.mapNotNull { mediaById[it]?.posterUrl?.takeIf(String::isNotBlank) }.take(4)
                                         }
@@ -811,6 +933,139 @@ fun FoldersScreen(
                 TextButton(onClick = { editingPlaylist = null }) { Text("Cancel") }
             },
         )
+    }
+}
+
+@Composable
+private fun SavedCollectionGridCard(
+    playlist: PlaylistCollection,
+    posterUrls: List<String>,
+    grayscaleArtwork: Boolean,
+    onOpen: () -> Unit,
+    onShare: () -> Unit,
+    onRemoveSaved: () -> Unit,
+) {
+    val ext = LocalMonologColors.current
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen)
+            .testTag("saved_collection_card_${playlist.id}"),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, ext.hairlineBorder),
+    ) {
+        Column {
+            Box(modifier = Modifier.fillMaxWidth().aspectRatio(0.95f)) {
+                CollectionPosterMosaic(
+                    posterUrls = posterUrls,
+                    grayscaleArtwork = grayscaleArtwork,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+                    HairlineBadge(text = "SAVED", filled = true)
+                }
+            }
+            Column(
+                modifier = Modifier.padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = playlist.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${playlist.mediaIds.size} titles · by ${playlist.ownerName.ifBlank { "Archivist" }}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.mutedText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = onShare,
+                        modifier = Modifier.testTag("share_collection_${playlist.id}"),
+                    ) {
+                        Icon(Icons.Outlined.Share, contentDescription = "Share ${playlist.name}", modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(
+                        onClick = onRemoveSaved,
+                        modifier = Modifier.testTag("remove_saved_collection_${playlist.id}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Bookmark,
+                            contentDescription = "Remove ${playlist.name} from saved",
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedCollectionListCard(
+    playlist: PlaylistCollection,
+    posterUrls: List<String>,
+    grayscaleArtwork: Boolean,
+    onOpen: () -> Unit,
+    onShare: () -> Unit,
+    onRemoveSaved: () -> Unit,
+) {
+    val ext = LocalMonologColors.current
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen)
+            .testTag("saved_collection_card_${playlist.id}"),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, ext.hairlineBorder),
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CollectionPosterMosaic(
+                posterUrls = posterUrls,
+                grayscaleArtwork = grayscaleArtwork,
+                modifier = Modifier.width(68.dp).aspectRatio(0.84f),
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                HairlineBadge(text = "SAVED", filled = true)
+                Text(playlist.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    "${playlist.mediaIds.size} titles · ${playlist.ownerName.ifBlank { "Archivist" }} · ${playlist.ownerHandle.ifBlank { "@monolog" }}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.mutedText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(onClick = onShare) {
+                Icon(Icons.Outlined.Share, contentDescription = "Share ${playlist.name}", modifier = Modifier.size(18.dp))
+            }
+            IconButton(onClick = onRemoveSaved) {
+                Icon(
+                    imageVector = Icons.Outlined.Bookmark,
+                    contentDescription = "Remove ${playlist.name} from saved",
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
     }
 }
 

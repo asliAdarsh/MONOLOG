@@ -31,10 +31,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ViewList
+import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -87,6 +90,7 @@ import com.example.ui.components.HairlineBadge
 import com.example.ui.components.MediaGridCard
 import com.example.ui.components.MediaRowItem
 import com.example.ui.components.MonogramAvatar
+import com.example.ui.components.sharePublicCollection
 import com.example.ui.theme.LocalMonologColors
 import com.example.ui.theme.LocalReduceMotion
 import java.util.Locale
@@ -108,6 +112,9 @@ fun ExploreScreen(
     publicReviews: List<PublicReviewItem>,
     reviewsSearchQuery: String,
     mediaById: Map<String, MediaEntry>,
+    currentUserId: String,
+    savedCollectionIds: Set<String>,
+    onToggleSavedCollection: (PlaylistCollection) -> Unit,
     onSelectSectionTab: (ExploreSectionTab) -> Unit,
     onToggleBannerCarousel: () -> Unit,
     onReviewsSearchQueryChange: (String) -> Unit,
@@ -239,6 +246,9 @@ fun ExploreScreen(
                     collections = publicCollections,
                     mediaById = mediaById,
                     grayscaleArtwork = prefs.grayscaleArtwork,
+                    currentUserId = currentUserId,
+                    savedCollectionIds = savedCollectionIds,
+                    onToggleSavedCollection = onToggleSavedCollection,
                     onOpenCollection = onOpenPublicCollection,
                     onOpenProfile = onOpenPublicProfile,
                     modifier = Modifier.weight(1f),
@@ -622,11 +632,15 @@ private fun PublicCollectionsFeed(
     collections: List<PlaylistCollection>,
     mediaById: Map<String, MediaEntry>,
     grayscaleArtwork: Boolean,
+    currentUserId: String,
+    savedCollectionIds: Set<String>,
+    onToggleSavedCollection: (PlaylistCollection) -> Unit,
     onOpenCollection: (PlaylistCollection) -> Unit,
     onOpenProfile: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalMonologColors.current
+    val context = LocalContext.current
     if (collections.isEmpty()) {
         Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             Surface(
@@ -727,6 +741,41 @@ private fun PublicCollectionsFeed(
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    val isSaved = pl.id in savedCollectionIds
+                    val canSave = pl.ownerId.isNotBlank() && pl.ownerId != currentUserId
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (canSave) {
+                            IconButton(
+                                onClick = { onToggleSavedCollection(pl) },
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .testTag("save_collection_${pl.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = if (isSaved) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                                    contentDescription = if (isSaved) "Remove saved collection" else "Save collection",
+                                    tint = if (isSaved) MaterialTheme.colorScheme.primary else ext.mutedText,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = { sharePublicCollection(context, pl, mediaById) },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .testTag("share_collection_${pl.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Share,
+                                contentDescription = "Share collection",
+                                tint = ext.mutedText,
+                                modifier = Modifier.size(19.dp),
                             )
                         }
                     }

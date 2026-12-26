@@ -42,6 +42,21 @@ interface MonologDao {
     @Query("DELETE FROM playlists WHERE userId = :userId")
     suspend fun clearPlaylists(userId: String)
 
+    @Query("SELECT * FROM saved_collections WHERE userId = :userId ORDER BY savedAtEpochMs DESC")
+    fun observeSavedCollections(userId: String): Flow<List<SavedCollectionEntity>>
+
+    @Query("SELECT * FROM saved_collections WHERE userId = :userId")
+    suspend fun getSavedCollectionsOnce(userId: String): List<SavedCollectionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSavedCollection(entity: SavedCollectionEntity)
+
+    @Query("DELETE FROM saved_collections WHERE userId = :userId AND collectionId = :collectionId")
+    suspend fun deleteSavedCollection(userId: String, collectionId: String)
+
+    @Query("DELETE FROM saved_collections WHERE userId = :userId")
+    suspend fun clearSavedCollections(userId: String)
+
     @Query("SELECT * FROM discussions WHERE userId = :userId ORDER BY createdAtEpochMs DESC")
     fun observeDiscussions(userId: String): Flow<List<DiscussionEntity>>
 
@@ -56,6 +71,9 @@ interface MonologDao {
 
     @Query("DELETE FROM discussions WHERE userId = :userId")
     suspend fun clearDiscussions(userId: String)
+
+    @Query("DELETE FROM discussions WHERE userId = :userId AND id = :id")
+    suspend fun deleteDiscussion(userId: String, id: String)
 
     @Query("SELECT * FROM comments WHERE userId = :userId ORDER BY createdAtEpochMs ASC")
     fun observeComments(userId: String): Flow<List<CommentEntity>>
@@ -74,6 +92,9 @@ interface MonologDao {
 
     @Query("DELETE FROM comments WHERE userId = :userId AND id = :id")
     suspend fun deleteComment(userId: String, id: String)
+
+    @Query("DELETE FROM comments WHERE userId = :userId AND discussionId = :discussionId")
+    suspend fun deleteCommentsForDiscussion(userId: String, discussionId: String)
 
     @Query("SELECT * FROM snapshots WHERE userId = :userId ORDER BY createdAtEpochMs DESC")
     fun observeSnapshots(userId: String): Flow<List<SnapshotEntity>>

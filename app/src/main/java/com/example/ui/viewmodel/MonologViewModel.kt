@@ -128,6 +128,9 @@ class MonologViewModel(
     val playlists: StateFlow<List<PlaylistCollection>> = syncRepository.observePlaylists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
+    val savedCollections: StateFlow<List<PlaylistCollection>> = syncRepository.observeSavedCollections()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
     private val localDiscussions: StateFlow<List<DiscussionThread>> = syncRepository.observeDiscussions()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
@@ -219,6 +222,9 @@ class MonologViewModel(
 
     private val _searchCategoryTab = MutableStateFlow(SearchCategoryTab.FILMS)
     val searchCategoryTab: StateFlow<SearchCategoryTab> = _searchCategoryTab.asStateFlow()
+
+    private val _searchMediaType = MutableStateFlow<MediaType?>(null)
+    val searchMediaType: StateFlow<MediaType?> = _searchMediaType.asStateFlow()
 
     private val _unifiedSearchQuery = MutableStateFlow("")
     val unifiedSearchQuery: StateFlow<String> = _unifiedSearchQuery.asStateFlow()
@@ -400,13 +406,43 @@ class MonologViewModel(
         _selectedPublicProfileId.value = userId
     }
 
-    fun openPublicCollection(collection: PlaylistCollection?) {
-        _selectedPublicCollection.value = collection
-        if (collection != null && !preferences.value.offlineModeEnabled) {
-            viewModelScope.launch {
-                catalogRepository.hydrateMissingIds(collection.mediaIds.take(24), offlineMode = false)
+     fun openPublicCollection(collection: PlaylistCollection?) {
+         _selectedPublicCollection.value = collection
+         if (collection != null && !preferences.value.offlineModeEnabled) {
+             viewModelScope.launch {
+                 catalogRepository.hydrateMissingIds(collection.mediaIds.take(24), offlineMode = false)
+             }
+         }
+     }
+
+    fun toggleSavedCollection(collection: PlaylistCollection) {
+        val currentlySaved = savedCollections.value.any { it.id == collection.id }
+        viewModelScope.launch {
+            val result = if (currentlySaved) {
+                syncRepository.deleteSavedCollection(collection.id)
+            } else {
+                syncRepository.savePublicCollection(collection)
             }
+            result.fold(
+                onSuccess = {
+                    _statusBanner.value = if (currentlySaved) {
+                        "Collection removed from saved"
+                    } else {
+                        "Collection saved"
+                    }
+                },
+                onFailure = { err ->
+                    _statusBanner.value = "Could not update saved collections: ${err.localizedMessage ?: "try again"}"
+                },
+            )
         }
+    }
+
+    fun openPostFromProfile(postId: String) {
+        _selectedPublicProfileId.value = null
+        _selectedPublicCollection.value = null
+        _selectedDiscussionId.value = postId
+        _selectedTab.value = MainTab.DISCUSSION
     }
 
     fun openMediaDetail(mediaId: String?) {
@@ -525,13 +561,17 @@ class MonologViewModel(
         _searchHubMode.value = mode
     }
 
-    fun setSearchCategoryTab(tab: SearchCategoryTab) {
-        _searchCategoryTab.value = tab
-        if (_unifiedSearchQuery.value.trim().length >= 2 &&
-            (tab == SearchCategoryTab.CAST_CREW || tab == SearchCategoryTab.DIRECTORS || tab == SearchCategoryTab.FILMS)
-        ) {
-            runUnifiedSearch(_unifiedSearchQuery.value, debounce = false)
-        }
+     fun setSearchCategoryTab(tab: SearchCategoryTab) {
+         _searchCategoryTab.value = tab
+         if (_unifiedSearchQuery.value.trim().length >= 2 &&
+             (tab == SearchCategoryTab.CAST_CREW || tab == SearchCategoryTab.DIRECTORS || tab == SearchCategoryTab.FILMS)
+         ) {
+             runUnifiedSearch(_unifiedSearchQuery.value, debounce = false)
+         }
+     }
+
+    fun setSearchMediaType(type: MediaType?) {
+        _searchMediaType.value = type
     }
 
     fun setUnifiedSearchQuery(query: String) {
@@ -1165,13 +1205,19 @@ class MonologViewModel(
 
     fun deleteDiscussionPost(postId: String) {
         viewModelScope.launch {
-            if (!preferences.value.offlineModeEnabled) {
-                syncRepository.deleteCommunityPost(postId)
-            }
-            if (_selectedDiscussionId.value == postId) {
-                _selectedDiscussionId.value = null
-            }
-            _statusBanner.value = "Post removed"
+            val prefs = preferences.value
+            syncRepository.deleteDiscussion(postId, prefs.offlineModeEnabled).fold(
+                onSuccess = {
+                    if (_selectedDiscussionId.value == postId) {
+                        _selectedDiscussionId.value = null
+                    }
+                    _upvotedPostIds.value = _upvotedPostIds.value - postId
+                    _statusBanner.value = "Post deleted"
+                },
+                onFailure = { err ->
+                    _statusBanner.value = "Could not delete post: ${err.localizedMessage ?: "try again"}"
+                },
+            )
         }
     }
 

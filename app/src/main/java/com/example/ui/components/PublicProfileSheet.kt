@@ -13,12 +13,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -46,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.data.model.DiscussionThread
 import com.example.data.model.MediaEntry
 import com.example.data.model.PlaylistCollection
 import com.example.data.model.PublicReviewItem
@@ -58,11 +63,17 @@ fun PublicProfileSheet(
     profile: PublicUserProfile,
     collections: List<PlaylistCollection>,
     reviews: List<PublicReviewItem>,
+    posts: List<DiscussionThread>,
     mediaById: Map<String, MediaEntry>,
     grayscaleArtwork: Boolean,
+    blurSpoilers: Boolean,
+    currentUserId: String,
+    savedCollectionIds: Set<String>,
     onDismiss: () -> Unit,
     onOpenCollection: (PlaylistCollection) -> Unit,
     onOpenMedia: (String) -> Unit,
+    onOpenPost: (DiscussionThread) -> Unit,
+    onToggleSavedCollection: (PlaylistCollection) -> Unit,
 ) {
     val ext = LocalMonologColors.current
     val context = LocalContext.current
@@ -145,41 +156,25 @@ fun PublicProfileSheet(
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = ext.elevatedSurface,
-                        border = BorderStroke(1.dp, ext.hairlineBorder),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                "${collections.size}",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            )
-                            Text("Public Collections", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = ext.elevatedSurface,
-                        border = BorderStroke(1.dp, ext.hairlineBorder),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                "${reviews.size}",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            )
-                            Text("Reviews", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
-                        }
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ProfileStatTile(
+                        count = collections.size,
+                        label = "Collections",
+                        modifier = Modifier.weight(1f),
+                    )
+                    ProfileStatTile(
+                        count = reviews.size,
+                        label = "Reviews",
+                        modifier = Modifier.weight(1f),
+                    )
+                    ProfileStatTile(
+                        count = posts.size,
+                        label = "Posts",
+                        modifier = Modifier.weight(1f),
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))
@@ -197,6 +192,11 @@ fun PublicProfileSheet(
                         selected = tabIndex == 1,
                         onClick = { tabIndex = 1 },
                         text = { Text("Reviews (${reviews.size})") },
+                    )
+                    Tab(
+                        selected = tabIndex == 2,
+                        onClick = { tabIndex = 2 },
+                        text = { Text("Posts (${posts.size})") },
                     )
                 }
 
@@ -243,11 +243,46 @@ fun PublicProfileSheet(
                                             Text(pl.description, style = MaterialTheme.typography.bodySmall, color = ext.mutedText, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
+                                    val isSaved = pl.id in savedCollectionIds
+                                    val canSave = pl.ownerId.isNotBlank() && pl.ownerId != currentUserId
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        if (canSave) {
+                                            IconButton(
+                                                onClick = { onToggleSavedCollection(pl) },
+                                                modifier = Modifier
+                                                    .size(36.dp)
+                                                    .testTag("profile_save_collection_${pl.id}"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isSaved) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                                                    contentDescription = if (isSaved) "Remove saved collection" else "Save collection",
+                                                    tint = if (isSaved) MaterialTheme.colorScheme.primary else ext.mutedText,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                        }
+                                        IconButton(
+                                            onClick = { sharePublicCollection(context, pl, mediaById) },
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .testTag("profile_share_collection_${pl.id}"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Share,
+                                                contentDescription = "Share collection",
+                                                tint = ext.mutedText,
+                                                modifier = Modifier.size(19.dp),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-                } else {
+                } else if (tabIndex == 1) {
                     if (reviews.isEmpty()) {
                         Text(
                             text = "No public reviews yet.",
@@ -298,9 +333,100 @@ fun PublicProfileSheet(
                             }
                         }
                     }
+                } else {
+                    if (posts.isEmpty()) {
+                        Text(
+                            text = "No community posts yet.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ext.mutedText,
+                            modifier = Modifier.padding(vertical = 18.dp),
+                        )
+                    } else {
+                        posts.forEach { post ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenPost(post) }
+                                    .testTag("profile_post_${post.id}"),
+                                shape = RoundedCornerShape(12.dp),
+                                color = ext.elevatedSurface,
+                                border = BorderStroke(1.dp, ext.hairlineBorder),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        HairlineBadge(text = post.mediaType.label.uppercase(), filled = true)
+                                        if (post.hasSpoiler) HairlineBadge(text = "SPOILER")
+                                        Text(
+                                            text = post.mediaTitle,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Text(
+                                        text = post.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (post.body.isNotBlank()) {
+                                        SpoilerTextBlock(
+                                            text = post.body,
+                                            hasSpoiler = post.hasSpoiler,
+                                            blurEnabled = blurSpoilers,
+                                        )
+                                    }
+                                    Text(
+                                        text = "▲ ${post.upvoteCount} · ${post.replyCount} comments",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.mutedText,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
                 Spacer(modifier = Modifier.height(28.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun ProfileStatTile(
+    count: Int,
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    val ext = LocalMonologColors.current
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = ext.elevatedSurface,
+        border = BorderStroke(1.dp, ext.hairlineBorder),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.mutedText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -311,11 +437,15 @@ fun PublicCollectionDetailSheet(
     collection: PlaylistCollection,
     mediaById: Map<String, MediaEntry>,
     grayscaleArtwork: Boolean,
+    currentUserId: String,
+    isSaved: Boolean,
+    onToggleSavedCollection: (PlaylistCollection) -> Unit,
     onDismiss: () -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenMedia: (String) -> Unit,
 ) {
     val ext = LocalMonologColors.current
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     BackHandler(onBack = onDismiss)
     val entries = remember(collection.mediaIds, mediaById) {
@@ -340,9 +470,31 @@ fun PublicCollectionDetailSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    HairlineBadge(text = "PUBLIC COLLECTION", filled = true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        HairlineBadge(text = "PUBLIC COLLECTION", filled = true)
+                        if (isSaved) HairlineBadge(text = "SAVED")
+                    }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(collection.name, style = MaterialTheme.typography.headlineMedium)
+                }
+                val canSave = collection.ownerId.isNotBlank() && collection.ownerId != currentUserId
+                if (canSave) {
+                    IconButton(
+                        onClick = { onToggleSavedCollection(collection) },
+                        modifier = Modifier.testTag("detail_save_collection"),
+                    ) {
+                        Icon(
+                            imageVector = if (isSaved) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                            contentDescription = if (isSaved) "Remove saved collection" else "Save collection",
+                            tint = if (isSaved) MaterialTheme.colorScheme.primary else ext.mutedText,
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { sharePublicCollection(context, collection, mediaById) },
+                    modifier = Modifier.testTag("detail_share_collection"),
+                ) {
+                    Icon(Icons.Outlined.Share, contentDescription = "Share collection", tint = ext.mutedText)
                 }
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Outlined.Close, contentDescription = "Close collection")

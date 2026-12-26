@@ -11,6 +11,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     entities = [
         MediaStateEntity::class,
         PlaylistEntity::class,
+        SavedCollectionEntity::class,
         DiscussionEntity::class,
         CommentEntity::class,
         SnapshotEntity::class,
@@ -18,7 +19,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CachedMediaEntity::class,
         CachedArtistEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class MonologDatabase : RoomDatabase() {
@@ -108,6 +109,30 @@ abstract class MonologDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `saved_collections` (
+                        `collectionId` TEXT NOT NULL,
+                        `userId` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `sortMode` TEXT NOT NULL,
+                        `mediaIdsSerialized` TEXT NOT NULL,
+                        `posterUrlsSerialized` TEXT NOT NULL,
+                        `ownerId` TEXT NOT NULL,
+                        `ownerName` TEXT NOT NULL,
+                        `ownerHandle` TEXT NOT NULL,
+                        `savedAtEpochMs` INTEGER NOT NULL,
+                        `updatedAtEpochMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`userId`, `collectionId`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun getInstance(context: Context): MonologDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -115,7 +140,7 @@ abstract class MonologDatabase : RoomDatabase() {
                     MonologDatabase::class.java,
                     "monolog_cache.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { instance = it }
             }

@@ -26,6 +26,22 @@ data class PlaylistEntity(
     val description: String = "",
 )
 
+@Entity(tableName = "saved_collections", primaryKeys = ["userId", "collectionId"])
+data class SavedCollectionEntity(
+    val collectionId: String,
+    val userId: String,
+    val name: String,
+    val description: String,
+    val sortMode: String,
+    val mediaIdsSerialized: String,
+    val posterUrlsSerialized: String,
+    val ownerId: String,
+    val ownerName: String,
+    val ownerHandle: String,
+    val savedAtEpochMs: Long,
+    val updatedAtEpochMs: Long,
+)
+
 @Entity(tableName = "discussions")
 data class DiscussionEntity(
     @PrimaryKey val id: String,

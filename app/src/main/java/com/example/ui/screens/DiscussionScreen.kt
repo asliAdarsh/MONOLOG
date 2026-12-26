@@ -150,6 +150,7 @@ fun DiscussionScreen(
     val ext = LocalMonologColors.current
     var showNewThreadDialog by remember { mutableStateOf(false) }
     var editingPost by remember { mutableStateOf<DiscussionThread?>(null) }
+    var pendingDeletePost by remember { mutableStateOf<DiscussionThread?>(null) }
     var playingVideoUrl by remember { mutableStateOf<String?>(null) }
 
     val filteredThreads = remember(discussions, query, selectedMediaType, sortMode, mediaById) {
@@ -288,7 +289,7 @@ fun DiscussionScreen(
                             onUpvote = { onToggleUpvote(thread) },
                             onPlayVideo = { url -> playingVideoUrl = url },
                             onEdit = { editingPost = thread },
-                            onDelete = { onDeletePost(thread.id) },
+                            onDelete = { pendingDeletePost = thread },
                         )
                     }
                 }
@@ -332,6 +333,35 @@ fun DiscussionScreen(
                 }
                 showNewThreadDialog = false
                 editingPost = null
+            },
+        )
+    }
+
+    pendingDeletePost?.let { post ->
+        AlertDialog(
+            onDismissRequest = { pendingDeletePost = null },
+            title = { Text("Delete post?") },
+            text = {
+                Text("\"${post.title}\" and its comments will be permanently removed.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeletePost = null
+                        onDeletePost(post.id)
+                    },
+                    modifier = Modifier.testTag("confirm_delete_post_button"),
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingDeletePost = null },
+                    modifier = Modifier.testTag("cancel_delete_post_button"),
+                ) {
+                    Text("Cancel")
+                }
             },
         )
     }

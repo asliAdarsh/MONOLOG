@@ -25,10 +25,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -62,6 +65,7 @@ import com.example.data.model.AiMatchResult
 import com.example.data.model.ArtistProfile
 import com.example.data.model.ExploreFilterState
 import com.example.data.model.MediaEntry
+import com.example.data.model.MediaType
 import com.example.data.model.PlaylistCollection
 import com.example.data.model.PublicReviewItem
 import com.example.data.model.PublicUserProfile
@@ -77,6 +81,7 @@ import com.example.ui.components.HairlineBadge
 import com.example.ui.components.MediaRowItem
 import com.example.ui.components.MonogramAvatar
 import com.example.ui.components.StatusBadge
+import com.example.ui.components.sharePublicCollection
 import com.example.ui.theme.LocalMonologColors
 import com.example.ui.viewmodel.AiSearchUiState
 
@@ -96,6 +101,8 @@ fun AiSearchScreen(
     unifiedFilmResults: List<MediaEntry>,
     unifiedPeopleResults: List<ArtistProfile>,
     isUnifiedSearching: Boolean,
+    searchMediaType: MediaType?,
+    savedCollectionIds: Set<String>,
     currentUserId: String,
     catalog: List<MediaEntry>,
     mediaById: Map<String, MediaEntry>,
@@ -113,6 +120,8 @@ fun AiSearchScreen(
     onSelectCategoryTab: (SearchCategoryTab) -> Unit,
     onUnifiedQueryChange: (String) -> Unit,
     onRunUnifiedSearch: (String?) -> Unit,
+    onSelectSearchMediaType: (MediaType?) -> Unit,
+    onToggleSavedCollection: (PlaylistCollection) -> Unit,
     onQueryChange: (String) -> Unit,
     onRunSearch: (String?) -> Unit,
     onUpdateFilter: ((ExploreFilterState) -> ExploreFilterState) -> Unit,
@@ -161,9 +170,9 @@ fun AiSearchScreen(
         }
     }
 
-    val displayFilms = remember(unifiedQuery, unifiedFilmResults, catalog) {
-        if (unifiedQuery.isBlank()) {
-            catalog.take(30)
+    val displayFilms = remember(unifiedQuery, unifiedFilmResults, catalog, searchMediaType) {
+        val source = if (unifiedQuery.isBlank()) {
+            catalog
         } else if (unifiedFilmResults.isNotEmpty()) {
             unifiedFilmResults
         } else {
@@ -175,6 +184,8 @@ fun AiSearchScreen(
                     it.platform.lowercase().contains(q)
             }
         }
+        val typed = if (searchMediaType == null) source else source.filter { it.mediaType == searchMediaType }
+        if (unifiedQuery.isBlank()) typed.take(30) else typed
     }
 
     val displayPeople = remember(unifiedPeopleResults, categoryTab) {
@@ -334,6 +345,31 @@ fun AiSearchScreen(
                 }
             }
 
+            if (categoryTab == SearchCategoryTab.FILMS) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    (listOf<MediaType?>(null) + MediaType.entries).forEach { type ->
+                        val selected = searchMediaType == type
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectSearchMediaType(type) },
+                            label = { Text(type?.label ?: "All Types", style = MaterialTheme.typography.labelSmall) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                            ),
+                            modifier = Modifier.testTag("search_media_type_${type?.name?.lowercase() ?: "all"}"),
+                        )
+                    }
+                }
+            }
+
             if (isUnifiedSearching) {
                 LinearProgressIndicator(
                     modifier = Modifier
@@ -412,6 +448,9 @@ fun AiSearchScreen(
                                     collection = col,
                                     mediaById = mediaById,
                                     grayscaleArtwork = prefs.grayscaleArtwork,
+                                    currentUserId = currentUserId,
+                                    isSaved = col.id in savedCollectionIds,
+                                    onToggleSaved = { onToggleSavedCollection(col) },
                                     onOpenCollection = { onOpenPublicCollection(col) },
                                     onOpenOwner = { if (col.ownerId.isNotBlank()) onOpenPublicProfile(col.ownerId) },
                                 )
@@ -811,10 +850,14 @@ private fun SearchCollectionCard(
     collection: PlaylistCollection,
     mediaById: Map<String, MediaEntry>,
     grayscaleArtwork: Boolean,
+    currentUserId: String,
+    isSaved: Boolean,
+    onToggleSaved: () -> Unit,
     onOpenCollection: () -> Unit,
     onOpenOwner: () -> Unit,
 ) {
     val ext = LocalMonologColors.current
+    val context = LocalContext.current
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -883,6 +926,42 @@ private fun SearchCollectionCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.clickable(onClick = onOpenOwner),
+                        )
+                    }
+                }
+            }
+            val canSave = collection.ownerId.isNotBlank() && collection.ownerId != currentUserId
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (canSave) {
+                    IconButton(
+                        onClick = onToggleSaved,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .testTag("search_save_collection_${collection.id}"),
+                    ) {
+                        Icon(
+                            imageVector = if (isSaved) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                            contentDescription = if (isSaved) "Remove saved collection" else "Save collection",
+                            tint = if (isSaved) MaterialTheme.colorScheme.primary else ext.mutedText,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                if (collection.isPublic) {
+                    IconButton(
+                        onClick = { sharePublicCollection(context, collection, mediaById) },
+                        modifier = Modifier
+                            .size(36.dp)
+                            .testTag("search_share_collection_${collection.id}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Share,
+                            contentDescription = "Share collection",
+                            tint = ext.mutedText,
+                            modifier = Modifier.size(19.dp),
                         )
                     }
                 }

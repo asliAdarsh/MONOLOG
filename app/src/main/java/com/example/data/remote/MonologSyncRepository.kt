@@ -11,6 +11,7 @@ import com.example.data.local.MonologDatabase
 import com.example.data.local.PendingSyncEntity
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.PreferencesStore
+import com.example.data.local.SavedCollectionEntity
 import com.example.data.local.SnapshotEntity
 import com.example.data.model.DiscussionComment
 import com.example.data.model.DiscussionThread
@@ -55,6 +56,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import java.util.UUID
+
+private const val SAVED_LIST_SEP = "\u001F"
 
 class MonologSyncRepository(
     private val db: FirebaseFirestore,
@@ -104,6 +107,25 @@ class MonologSyncRepository(
                     isPublic = e.isPublic,
                     description = e.description,
                     ownerId = currentUserId,
+                )
+            }
+        }
+
+    fun observeSavedCollections(): Flow<List<PlaylistCollection>> =
+        dao.observeSavedCollections(currentUserId).map { list ->
+            list.map { e ->
+                PlaylistCollection(
+                    id = e.collectionId,
+                    name = e.name,
+                    sortMode = PlaylistSortMode.fromName(e.sortMode),
+                    mediaIds = e.mediaIdsSerialized.split(SAVED_LIST_SEP).filter { it.isNotBlank() },
+                    updatedAtEpochMs = e.updatedAtEpochMs,
+                    isPublic = true,
+                    description = e.description,
+                    ownerId = e.ownerId,
+                    ownerName = e.ownerName,
+                    ownerHandle = e.ownerHandle,
+                    posterUrls = e.posterUrlsSerialized.split(SAVED_LIST_SEP).filter { it.isNotBlank() },
                 )
             }
         }
@@ -414,6 +436,31 @@ class MonologSyncRepository(
         }
     }
 
+    suspend fun savePublicCollection(collection: PlaylistCollection): Result<Unit> = runCatching {
+        val now = System.currentTimeMillis()
+        dao.upsertSavedCollection(
+            SavedCollectionEntity(
+                collectionId = collection.id,
+                userId = currentUserId,
+                name = collection.name.trim().take(80).ifBlank { "Untitled Collection" },
+                description = collection.description.trim().take(300),
+                sortMode = collection.sortMode.name,
+                mediaIdsSerialized = collection.mediaIds.distinct().take(500).joinToString(SAVED_LIST_SEP),
+                posterUrlsSerialized = collection.posterUrls.filter { isSafeHttpsUrl(it) }.distinct().take(4)
+                    .joinToString(SAVED_LIST_SEP),
+                ownerId = collection.ownerId,
+                ownerName = collection.ownerName.ifBlank { "Archivist" }.take(50),
+                ownerHandle = collection.ownerHandle.ifBlank { "@monolog" }.take(32),
+                savedAtEpochMs = now,
+                updatedAtEpochMs = collection.updatedAtEpochMs,
+            ),
+        )
+    }
+
+    suspend fun deleteSavedCollection(collectionId: String): Result<Unit> = runCatching {
+        dao.deleteSavedCollection(currentUserId, collectionId)
+    }
+
     suspend fun addDiscussion(thread: DiscussionThread, offlineMode: Boolean): Result<Unit> {
         val entity = DiscussionEntity(
             id = thread.id,
@@ -443,6 +490,25 @@ class MonologSyncRepository(
         } else {
             Result.success(Unit)
         }
+    }
+
+    suspend fun deleteDiscussion(postId: String, offlineMode: Boolean): Result<Unit> {
+        dao.deleteDiscussion(currentUserId, postId)
+        dao.deleteCommentsForDiscussion(currentUserId, postId)
+
+        if (!offlineMode) {
+            val remoteResult = deleteCommunityPost(postId)
+            deleteDiscussionFromFirestore(postId)
+            if (remoteResult.isSuccess) {
+                dao.removePendingSync(currentUserId, "discussion:$postId")
+            } else {
+                enqueue("discussion", postId, "DELETE")
+            }
+            return remoteResult
+        }
+
+        enqueue("discussion", postId, "DELETE")
+        return Result.success(Unit)
     }
 
     suspend fun toggleDiscussionUpvote(thread: DiscussionThread, offlineMode: Boolean): Result<Unit> {
@@ -650,8 +716,14 @@ class MonologSyncRepository(
                     }
                 }
                 "discussion" -> {
-                    val entity = dao.getDiscussionsOnce(currentUserId).firstOrNull { it.id == item.entityId }
-                    if (entity != null) pushDiscussionToFirestore(entity) else Result.success(Unit)
+                    if (item.operation == "DELETE") {
+                        deleteCommunityPost(item.entityId).also { res ->
+                            if (res.isSuccess) deleteDiscussionFromFirestore(item.entityId)
+                        }
+                    } else {
+                        val entity = dao.getDiscussionsOnce(currentUserId).firstOrNull { it.id == item.entityId }
+                        if (entity != null) pushDiscussionToFirestore(entity) else Result.success(Unit)
+                    }
                 }
                 "discussionComment", "titleComment" -> {
                     val commentId = item.entityId.substringAfter("|")
@@ -818,6 +890,24 @@ class MonologSyncRepository(
                 .collection("playlists").document(playlistId)
                 .delete().await()
             dao.removePendingSync(uid, "playlist:$playlistId")
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun deleteDiscussionFromFirestore(discussionId: String): Result<Unit> {
+        val cleanId = sanitizeDocId(discussionId)
+        val path = "users/$currentUserId/discussions/$cleanId"
+        return try {
+            val uid = requireUserId()
+            db.collection("users").document(uid)
+                .collection("discussions").document(cleanId)
+                .delete().await()
+            dao.removePendingSync(uid, "discussion:$cleanId")
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1502,7 +1592,11 @@ class MonologSyncRepository(
         val docId = sanitizeDocId(postId)
         return try {
             requireUserId()
-            db.collection("communityPosts").document(docId).delete().await()
+            val docRef = db.collection("communityPosts").document(docId)
+            // Missing docs can happen for offline-only posts; treat as already deleted.
+            if (docRef.get().await().exists()) {
+                docRef.delete().await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.monolog.kqvmtx"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = 2
+    versionName = "1.0.1"
 
     // In-app update manifest. Override with -PUPDATE_MANIFEST_URL=... or the UPDATE_MANIFEST_URL env var.
     val updateManifestUrl = (project.findProperty("UPDATE_MANIFEST_URL") as String?)

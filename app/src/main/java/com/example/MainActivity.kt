@@ -205,6 +205,8 @@ private fun MonologAppShell(
     val artistById by viewModel.artistById.collectAsStateWithLifecycle()
     val mediaStates by viewModel.mediaStates.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val savedCollections by viewModel.savedCollections.collectAsStateWithLifecycle()
+    val savedCollectionIds = remember(savedCollections) { savedCollections.map { it.id }.toSet() }
     val discussions by viewModel.discussions.collectAsStateWithLifecycle()
     val comments by viewModel.comments.collectAsStateWithLifecycle()
     val snapshots by viewModel.snapshots.collectAsStateWithLifecycle()
@@ -226,6 +228,7 @@ private fun MonologAppShell(
     val aiSearchState by viewModel.aiSearchState.collectAsStateWithLifecycle()
     val searchHubMode by viewModel.searchHubMode.collectAsStateWithLifecycle()
     val searchCategoryTab by viewModel.searchCategoryTab.collectAsStateWithLifecycle()
+    val searchMediaType by viewModel.searchMediaType.collectAsStateWithLifecycle()
     val unifiedSearchQuery by viewModel.unifiedSearchQuery.collectAsStateWithLifecycle()
     val unifiedFilmResults by viewModel.unifiedFilmResults.collectAsStateWithLifecycle()
     val unifiedPeopleResults by viewModel.unifiedPeopleResults.collectAsStateWithLifecycle()
@@ -437,6 +440,9 @@ private fun MonologAppShell(
                                 publicReviews = publicReviews,
                                 reviewsSearchQuery = reviewsSearchQuery,
                                 mediaById = mediaById,
+                                currentUserId = viewModel.currentUserId,
+                                savedCollectionIds = savedCollectionIds,
+                                onToggleSavedCollection = viewModel::toggleSavedCollection,
                                 onSelectSectionTab = viewModel::selectExploreSectionTab,
                                 onToggleBannerCarousel = viewModel::toggleBannerCarousel,
                                 onReviewsSearchQueryChange = viewModel::setReviewsSearchQuery,
@@ -461,6 +467,7 @@ private fun MonologAppShell(
                                 artists = cachedArtists,
                                 mediaStates = mediaStates,
                                 playlists = playlists,
+                                savedCollections = savedCollections,
                                 prefs = prefs,
                                 onCreatePlaylist = { name, isPublic, desc ->
                                     viewModel.createPlaylist(name, null, isPublic, desc)
@@ -474,6 +481,8 @@ private fun MonologAppShell(
                                 onStatusChange = viewModel::setMediaStatus,
                                 onOpenDetail = { viewModel.openMediaDetail(it) },
                                 onOpenArtist = { viewModel.openArtistProfile(it) },
+                                onToggleSavedCollection = viewModel::toggleSavedCollection,
+                                onOpenPublicCollection = { viewModel.openPublicCollection(it) },
                             )
 
                             MainTab.AI_SEARCH -> AiSearchScreen(
@@ -483,6 +492,8 @@ private fun MonologAppShell(
                                 unifiedFilmResults = unifiedFilmResults,
                                 unifiedPeopleResults = unifiedPeopleResults,
                                 isUnifiedSearching = isUnifiedSearching,
+                                searchMediaType = searchMediaType,
+                                savedCollectionIds = savedCollectionIds,
                                 currentUserId = viewModel.currentUserId,
                                 catalog = cachedMedia,
                                 mediaById = mediaById,
@@ -500,6 +511,8 @@ private fun MonologAppShell(
                                 onSelectCategoryTab = viewModel::setSearchCategoryTab,
                                 onUnifiedQueryChange = viewModel::setUnifiedSearchQuery,
                                 onRunUnifiedSearch = { q -> viewModel.runUnifiedSearch(q, debounce = false) },
+                                onSelectSearchMediaType = viewModel::setSearchMediaType,
+                                onToggleSavedCollection = viewModel::toggleSavedCollection,
                                 onQueryChange = viewModel::setAiQuery,
                                 onRunSearch = viewModel::runAiStorySearch,
                                 onUpdateFilter = viewModel::updateAiFilter,
@@ -702,12 +715,19 @@ private fun MonologAppShell(
                 val profileReviews = remember(publicReviews, activePublicProfileId) {
                     publicReviews.filter { it.userId == activePublicProfileId }
                 }
+                val profilePosts = remember(discussions, activePublicProfileId) {
+                    discussions.filter { it.authorId == activePublicProfileId }
+                }
                 PublicProfileSheet(
                     profile = resolvedProfile,
                     collections = profileCollections,
                     reviews = profileReviews,
+                    posts = profilePosts,
                     mediaById = mediaById,
                     grayscaleArtwork = prefs.grayscaleArtwork,
+                    blurSpoilers = prefs.blurSpoilers,
+                    currentUserId = viewModel.currentUserId,
+                    savedCollectionIds = savedCollectionIds,
                     onDismiss = { viewModel.openPublicProfile(null) },
                     onOpenCollection = { col ->
                         viewModel.openPublicProfile(null)
@@ -717,6 +737,10 @@ private fun MonologAppShell(
                         viewModel.openPublicProfile(null)
                         viewModel.openMediaDetail(mediaId)
                     },
+                    onOpenPost = { post ->
+                        viewModel.openPostFromProfile(post.id)
+                    },
+                    onToggleSavedCollection = viewModel::toggleSavedCollection,
                 )
             }
 
@@ -727,6 +751,9 @@ private fun MonologAppShell(
                     collection = activeCollection,
                     mediaById = mediaById,
                     grayscaleArtwork = prefs.grayscaleArtwork,
+                    currentUserId = viewModel.currentUserId,
+                    isSaved = activeCollection.id in savedCollectionIds,
+                    onToggleSavedCollection = viewModel::toggleSavedCollection,
                     onDismiss = { viewModel.openPublicCollection(null) },
                     onOpenProfile = { uid ->
                         viewModel.openPublicCollection(null)
