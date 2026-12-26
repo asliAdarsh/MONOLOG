@@ -26,22 +26,50 @@ jobs:
         env:
           ENV_FILE: ${{ secrets.ENV_FILE }}
         run: |
-          if [ -n "$ENV_FILE" ]; then
-            printf '%s\n' "$ENV_FILE" > .env
-            chmod +x ./scripts/setup-secrets.sh
-            ./scripts/setup-secrets.sh
-          else
-            echo "::warning::ENV_FILE secret is not set; build may fail if Firebase configs or TMDB_API_KEY are missing."
+          if [ -z "$ENV_FILE" ]; then
+            echo "::error::Missing ENV_FILE secret."
+            exit 1
+          fi
+
+          printf '%s\n' "$ENV_FILE" | tr -d '\r' > .env
+
+          # Fallback template if absent so Secrets Gradle Plugin evaluation succeeds
+          if [ ! -f .env.example ]; then
+            printf '%s\n' "$ENV_FILE" | tr -d '\r' | sed 's/=.*/=/' > .env.example
+          fi
+
+          mkdir -p app app/src/main/res/values
+          sed -i 's/\r$//' ./scripts/setup-secrets.sh
+          chmod +x ./scripts/setup-secrets.sh
+          ./scripts/setup-secrets.sh
+
+      - name: Restore or generate debug.keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > ./debug.keystore
+          elif [ ! -f ./debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore ./debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
           fi
 
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug --no-daemon
+        run: ./gradlew assembleDebug --no-daemon --no-configuration-cache
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: monolog-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
