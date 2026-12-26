@@ -296,7 +296,10 @@ service cloud.firestore {
                             incoming().likeCount <= existing().likeCount + 1 &&
                             incoming().likeCount >= existing().likeCount - 1)
                          );
-        allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+        allow delete: if isSignedIn() && (
+          existing().userId == request.auth.uid ||
+          get(/databases/$(database)/documents/communityPosts/$(postId)).data.userId == request.auth.uid
+        );
       }
     }
 

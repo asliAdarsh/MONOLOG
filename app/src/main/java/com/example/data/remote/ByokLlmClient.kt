@@ -12,6 +12,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class ByokLlmClient(
@@ -20,6 +21,9 @@ class ByokLlmClient(
         .readTimeout(40, TimeUnit.SECONDS)
         .build(),
 ) {
+    // OpenCode requires a stable session header to route requests efficiently.
+    private val openCodeSessionId: String = UUID.randomUUID().toString()
+
     suspend fun identifyMatchingStories(
         provider: ByokProvider,
         apiKey: String,
@@ -117,6 +121,9 @@ class ByokLlmClient(
                 else -> reqBuilder
                     .addHeader("Authorization", "Bearer $cleanKey")
                     .apply {
+                        if (provider == ByokProvider.OPENCODE) {
+                            addHeader("x-opencode-session", openCodeSessionId)
+                        }
                         if (provider == ByokProvider.OPENROUTER) {
                             addHeader("X-Title", "MONOLOG")
                         }
@@ -218,6 +225,9 @@ class ByokLlmClient(
             .post(bodyJson.toString().toRequestBody(JSON_MEDIA_TYPE))
             .addHeader("Authorization", "Bearer $apiKey")
             .addHeader("Content-Type", "application/json")
+        if (provider == ByokProvider.OPENCODE) {
+            reqBuilder.addHeader("x-opencode-session", openCodeSessionId)
+        }
         if (provider == ByokProvider.OPENROUTER) {
             reqBuilder.addHeader("X-Title", "MONOLOG")
         }

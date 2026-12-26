@@ -577,11 +577,7 @@ fun AiSearchScreen(
                     ) {
                         Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                         Text(
-                            text = if (prefs.offlineModeEnabled) {
-                                "Search Offline Index"
-                            } else {
-                                "Search with $activeAiProviderLabel"
-                            },
+                            text = "Search",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(start = 8.dp),

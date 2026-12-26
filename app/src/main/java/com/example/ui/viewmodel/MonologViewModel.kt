@@ -1245,6 +1245,39 @@ class MonologViewModel(
         }
     }
 
+    fun deleteComment(comment: DiscussionComment) {
+        val postId = comment.discussionId
+        val thread = postId?.let { id -> discussions.value.firstOrNull { it.id == id } }
+        val isPostOwner = thread?.authorId == currentUserId
+        val isCommentAuthor = comment.authorId == currentUserId
+        if (!isPostOwner && !isCommentAuthor) {
+            _statusBanner.value = "You can only delete your own comments."
+            return
+        }
+        val label = if (comment.parentCommentId != null) "Reply" else "Comment"
+        viewModelScope.launch {
+            val prefs = preferences.value
+            _likedCommentIds.value = _likedCommentIds.value - comment.id
+
+            // Local-only comments (added offline or when cloud publish failed).
+            if (syncRepository.deleteLocalComment(comment.id)) {
+                _statusBanner.value = "$label deleted"
+                return@launch
+            }
+
+            if (postId != null && !prefs.offlineModeEnabled) {
+                syncRepository.deleteCommunityComment(postId, comment.id).fold(
+                    onSuccess = { _statusBanner.value = "$label deleted" },
+                    onFailure = { err ->
+                        _statusBanner.value = "Could not delete ${label.lowercase()}: ${err.localizedMessage ?: "try again"}"
+                    },
+                )
+            } else {
+                _statusBanner.value = "Turn off Offline Mode to delete this ${label.lowercase()}."
+            }
+        }
+    }
+
     // Profile Look & Preferences
     fun updateProfileLook(
         displayName: String,

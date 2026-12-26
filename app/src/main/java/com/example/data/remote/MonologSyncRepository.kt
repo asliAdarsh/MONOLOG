@@ -523,6 +523,25 @@ class MonologSyncRepository(
         }
     }
 
+    suspend fun deleteLocalComment(commentId: String): Boolean {
+        val existing = dao.getCommentsOnce(currentUserId).firstOrNull { it.id == commentId } ?: return false
+        dao.deleteComment(currentUserId, commentId)
+
+        val discussionId = existing.discussionId
+        if (discussionId != null) {
+            val parent = dao.getDiscussionsOnce(currentUserId).firstOrNull { it.id == discussionId }
+            if (parent != null) {
+                val updated = parent.copy(replyCount = (parent.replyCount - 1).coerceAtLeast(0))
+                dao.upsertDiscussion(updated)
+                enqueue("discussion", updated.id, "UPSERT")
+            }
+        }
+
+        val syncType = if (discussionId != null) "discussionComment" else "titleComment"
+        dao.removePendingSync(currentUserId, "$syncType:${discussionId ?: "title"}|$commentId")
+        return true
+    }
+
     suspend fun saveSnapshot(snapshot: LibrarySnapshot, offlineMode: Boolean): Result<Unit> {
         val entity = SnapshotEntity(
             id = snapshot.id,
@@ -1605,6 +1624,37 @@ class MonologSyncRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, commentRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCommunityComment(postId: String, commentId: String): Result<Unit> {
+        val cleanPostId = sanitizeDocId(postId)
+        val cleanCommentId = sanitizeDocId(commentId)
+        val postRef = db.collection("communityPosts").document(cleanPostId)
+        val commentRef = postRef.collection("comments").document(cleanCommentId)
+        return try {
+            requireUserId()
+            commentRef.delete().await()
+            runCatching {
+                db.runTransaction { tx ->
+                    val snap = tx.get(postRef)
+                    if (!snap.exists()) return@runTransaction
+                    val currentReplies = snap.getLong("replyCount") ?: 0L
+                    tx.update(
+                        postRef,
+                        mapOf(
+                            "replyCount" to (currentReplies - 1L).coerceAtLeast(0L),
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        ),
+                    )
+                }.await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, commentRef.path)
             Result.failure(e)
         }
     }

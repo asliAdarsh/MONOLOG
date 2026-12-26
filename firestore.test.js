@@ -494,9 +494,10 @@ test("Public collections and reviews allow signed-in reads and enforce owner wri
   );
 });
 
-test("Community posts and GIF comments enforce +/-1 vote bounds and owner delete", async () => {
+test("Community posts and GIF comments enforce +/-1 vote bounds and post/comment author delete", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext("charlie_789").firestore();
   const now = new Date(Date.now() - 1000);
 
   await assertSucceeds(
@@ -591,7 +592,7 @@ test("Community posts and GIF comments enforce +/-1 vote bounds and owner delete
       })
   );
 
-  // Alice can like Bob's comment (+1), cannot delete Bob's comment
+  // Alice can like Bob's comment (+1)
   await assertSucceeds(
     aliceDb
       .collection("communityPosts")
@@ -603,6 +604,59 @@ test("Community posts and GIF comments enforce +/-1 vote bounds and owner delete
         updatedAt: new Date(Date.now() - 300),
       })
   );
+
+  // A third user who is neither post owner nor comment author cannot delete Bob's comment
+  await assertFails(
+    charlieDb
+      .collection("communityPosts")
+      .doc("post_1")
+      .collection("comments")
+      .doc("cmt_gif")
+      .delete()
+  );
+
+  // Comment author (Bob) can delete his own comment
+  await assertSucceeds(
+    bobDb
+      .collection("communityPosts")
+      .doc("post_1")
+      .collection("comments")
+      .doc("cmt_gif")
+      .delete()
+  );
+
+  // Post owner (Alice) can delete another user's comment
+  await assertSucceeds(
+    bobDb
+      .collection("communityPosts")
+      .doc("post_1")
+      .collection("comments")
+      .doc("cmt_gif_2")
+      .set({
+        userId: BOB_UID,
+        mediaId: "tmdb_movie_78",
+        authorName: "Bob",
+        authorHandle: "@bob",
+        authorAvatar: "",
+        body: "",
+        gifUrl: "https://media.giphy.com/media/abc/giphy.gif",
+        hasSpoiler: false,
+        likeCount: 0,
+        likedByUser: false,
+        createdAt: now,
+        updatedAt: now,
+      })
+  );
+  await assertSucceeds(
+    aliceDb
+      .collection("communityPosts")
+      .doc("post_1")
+      .collection("comments")
+      .doc("cmt_gif_2")
+      .delete()
+  );
+
+  // Bob cannot delete Alice's post; Alice can
   await assertFails(
     bobDb.collection("communityPosts").doc("post_1").delete()
   );

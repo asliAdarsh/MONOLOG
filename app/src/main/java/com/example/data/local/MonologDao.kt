@@ -72,6 +72,9 @@ interface MonologDao {
     @Query("DELETE FROM comments WHERE userId = :userId")
     suspend fun clearComments(userId: String)
 
+    @Query("DELETE FROM comments WHERE userId = :userId AND id = :id")
+    suspend fun deleteComment(userId: String, id: String)
+
     @Query("SELECT * FROM snapshots WHERE userId = :userId ORDER BY createdAtEpochMs DESC")
     fun observeSnapshots(userId: String): Flow<List<SnapshotEntity>>
 

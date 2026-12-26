@@ -497,6 +497,7 @@ private fun MonologAppShell(viewModel: MonologViewModel) {
                                 onToggleUpvote = viewModel::toggleDiscussionUpvote,
                                 onAddReply = viewModel::addComment,
                                 onToggleCommentLike = viewModel::toggleCommentLike,
+                                onDeleteComment = viewModel::deleteComment,
                                 onSearchGifs = viewModel::searchGifs,
                                 onClearGifs = viewModel::clearGiphyResults,
                                 onOpenMediaDetail = { viewModel.openMediaDetail(it) },

@@ -140,6 +140,7 @@ fun DiscussionScreen(
     onToggleUpvote: (DiscussionThread) -> Unit,
     onAddReply: (mediaId: String, discussionId: String, parentId: String?, body: String, hasSpoiler: Boolean, gifUrl: String) -> Unit,
     onToggleCommentLike: (DiscussionComment) -> Unit,
+    onDeleteComment: (DiscussionComment) -> Unit,
     onSearchGifs: (String) -> Unit,
     onClearGifs: () -> Unit,
     onOpenMediaDetail: (String) -> Unit,
@@ -339,6 +340,7 @@ fun DiscussionScreen(
     if (activeThread != null) {
         DiscussionThreadSheet(
             thread = activeThread,
+            currentUserId = currentUserId,
             mediaTitle = activeThread.mediaTitle.ifBlank { mediaById[activeThread.mediaId]?.title ?: "Selected Title" },
             comments = activeThreadComments,
             blurSpoilers = prefs.blurSpoilers,
@@ -357,6 +359,7 @@ fun DiscussionScreen(
                 onAddReply(activeThread.mediaId, activeThread.id, parentId, body, spoiler, gifUrl)
             },
             onToggleCommentLike = onToggleCommentLike,
+            onDeleteComment = onDeleteComment,
             onSearchGifs = onSearchGifs,
             onClearGifs = onClearGifs,
         )
@@ -1039,6 +1042,7 @@ private fun NewRedditPostDialog(
 @Composable
 private fun DiscussionThreadSheet(
     thread: DiscussionThread,
+    currentUserId: String,
     mediaTitle: String,
     comments: List<DiscussionComment>,
     blurSpoilers: Boolean,
@@ -1052,6 +1056,7 @@ private fun DiscussionThreadSheet(
     onPlayVideo: (String) -> Unit,
     onAddReply: (parentId: String?, body: String, hasSpoiler: Boolean, gifUrl: String) -> Unit,
     onToggleCommentLike: (DiscussionComment) -> Unit,
+    onDeleteComment: (DiscussionComment) -> Unit,
     onSearchGifs: (String) -> Unit,
     onClearGifs: () -> Unit,
 ) {
@@ -1070,6 +1075,7 @@ private fun DiscussionThreadSheet(
     var gifUrlDraft by remember { mutableStateOf("") }
     var gifNote by remember { mutableStateOf<String?>(null) }
     var isUploadingCommentImage by remember { mutableStateOf(false) }
+    var pendingDeleteComment by remember { mutableStateOf<DiscussionComment?>(null) }
 
     val gifImagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -1183,7 +1189,9 @@ private fun DiscussionThreadSheet(
 
             Text("COMMENTS (${comments.size})", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
 
-            val topLevel = comments.filter { it.parentCommentId == null }
+            // A deleted parent leaves its replies visible as top-level comments.
+            val commentIds = comments.map { it.id }.toSet()
+            val topLevel = comments.filter { it.parentCommentId == null || it.parentCommentId !in commentIds }
             if (topLevel.isEmpty()) {
                 Text("No comments yet. Add a note or GIF below.", style = MaterialTheme.typography.bodySmall, color = ext.mutedText)
             } else {
@@ -1193,9 +1201,12 @@ private fun DiscussionThreadSheet(
                         comment = comment,
                         replies = replies,
                         blurSpoilers = blurSpoilers,
+                        currentUserId = currentUserId,
+                        postAuthorId = thread.authorId,
                         onOpenAuthor = onOpenAuthor,
                         onLike = onToggleCommentLike,
                         onReplyClick = { replyingToId = comment.id },
+                        onRequestDelete = { pendingDeleteComment = it },
                     )
                 }
             }
@@ -1395,6 +1406,34 @@ private fun DiscussionThreadSheet(
             Spacer(modifier = Modifier.height(28.dp))
         }
     }
+
+    pendingDeleteComment?.let { target ->
+        val isReply = target.parentCommentId != null
+        AlertDialog(
+            onDismissRequest = { pendingDeleteComment = null },
+            title = { Text(if (isReply) "Delete reply?" else "Delete comment?") },
+            text = {
+                Text(
+                    if (isReply) "This reply will be removed from the post."
+                    else "This comment will be removed from the post.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeleteComment = null
+                        onDeleteComment(target)
+                    },
+                    modifier = Modifier.testTag("confirm_delete_comment_button"),
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteComment = null }) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -1402,12 +1441,16 @@ private fun RedditCommentCard(
     comment: DiscussionComment,
     replies: List<DiscussionComment>,
     blurSpoilers: Boolean,
+    currentUserId: String,
+    postAuthorId: String,
     onOpenAuthor: (String) -> Unit,
     onLike: (DiscussionComment) -> Unit,
     onReplyClick: () -> Unit,
+    onRequestDelete: (DiscussionComment) -> Unit,
 ) {
     val context = LocalContext.current
     val ext = LocalMonologColors.current
+    val canDeleteComment = currentUserId == postAuthorId || currentUserId == comment.authorId
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -1437,7 +1480,27 @@ private fun RedditCommentCard(
                         Text(comment.authorHandle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
                 }
-                if (comment.hasSpoiler) HairlineBadge(text = "SPOILER")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    if (comment.hasSpoiler) HairlineBadge(text = "SPOILER")
+                    if (canDeleteComment) {
+                        IconButton(
+                            onClick = { onRequestDelete(comment) },
+                            modifier = Modifier
+                                .size(32.dp)
+                                .testTag("delete_comment_button_${comment.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = "Delete comment",
+                                tint = ext.mutedText,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
             }
 
             if (comment.body.isNotBlank()) {
@@ -1496,14 +1559,39 @@ private fun RedditCommentCard(
                                 modifier = Modifier.padding(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
+                                val canDeleteReply = currentUserId == postAuthorId || currentUserId == reply.authorId
                                 Row(
-                                    modifier = Modifier.clickable { onOpenAuthor(reply.authorId) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Text(reply.authorName, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                                    if (reply.authorHandle.isNotBlank()) {
-                                        Text(reply.authorHandle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { onOpenAuthor(reply.authorId) },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(reply.authorName, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                        if (reply.authorHandle.isNotBlank()) {
+                                            Text(reply.authorHandle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                        }
+                                    }
+                                    if (canDeleteReply) {
+                                        IconButton(
+                                            onClick = { onRequestDelete(reply) },
+                                            modifier = Modifier
+                                                .size(30.dp)
+                                                .testTag("delete_reply_button_${reply.id}"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.DeleteOutline,
+                                                contentDescription = "Delete reply",
+                                                tint = ext.mutedText,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
                                     }
                                 }
                                 if (reply.body.isNotBlank()) {
