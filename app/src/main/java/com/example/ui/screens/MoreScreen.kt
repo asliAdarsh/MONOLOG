@@ -77,6 +77,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.data.remote.AppUpdateUiState
+import com.example.data.remote.UpdateDownloadState
 import com.example.data.remote.CloudinaryUploader
 import com.example.data.model.AddonPlatform
 import com.example.data.model.ByokProvider
@@ -174,11 +175,10 @@ fun MoreScreen(
     onTestByokConnection: (ByokProvider, String, String, String, OpenCodePlan) -> Unit = { _, _, _, _, _ -> },
     onClearByokTestStatus: () -> Unit = {},
     openByokSignal: Int = 0,
-    appUpdateState: AppUpdateUiState = AppUpdateUiState.Idle,
+    appUpdateState: AppUpdateUiState = AppUpdateUiState(),
     onCheckForUpdates: () -> Unit = {},
-    onStartUpdate: (AppUpdateUiState.UpdateAvailable) -> Unit = {},
-    onCompleteUpdate: () -> Unit = {},
-    onOpenPlayStore: () -> Unit = {},
+    onStartDownload: () -> Unit = {},
+    onInstallUpdate: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalMonologColors.current
@@ -796,17 +796,21 @@ fun MoreScreen(
         // 5. Account, Updates & Cache
         item {
             MoreSectionCard(title = "ACCOUNT") {
-                val updateSubtitle = when (appUpdateState) {
-                    AppUpdateUiState.Checking -> "Checking Google Play..."
-                    is AppUpdateUiState.UpdateAvailable -> "Version ${BuildConfig.VERSION_NAME} · New version ready"
-                    is AppUpdateUiState.Downloading -> "Downloading update..."
-                    AppUpdateUiState.Downloaded -> "Downloaded · Tap to restart & install"
-                    is AppUpdateUiState.UpToDate -> "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Up to date"
+                val downloadState = appUpdateState.downloadState
+                val updateSubtitle = when {
+                    appUpdateState.isChecking -> "Checking for updates..."
+                    downloadState is UpdateDownloadState.Downloading ->
+                        "Downloading update · ${downloadState.progress}%"
+                    downloadState is UpdateDownloadState.ReadyToInstall -> "Update ready to install · Tap to review"
+                    downloadState is UpdateDownloadState.Error -> "Update check failed · Tap to retry"
+                    appUpdateState.updateAvailable -> "Version ${appUpdateState.latestVersionName.ifBlank { BuildConfig.VERSION_NAME }} ready · Tap to download"
+                    appUpdateState.hasChecked -> "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Up to date"
                     else -> "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Check for updates"
                 }
-                val updateBadge = when (appUpdateState) {
-                    AppUpdateUiState.Downloaded -> "RESTART"
-                    is AppUpdateUiState.UpdateAvailable -> "UPDATE"
+                val updateBadge = when {
+                    downloadState is UpdateDownloadState.ReadyToInstall -> "INSTALL"
+                    downloadState is UpdateDownloadState.Downloading -> "${downloadState.progress}%"
+                    appUpdateState.updateAvailable -> "UPDATE"
                     else -> "v${BuildConfig.VERSION_NAME}"
                 }
                 SettingsNavigationRow(
@@ -918,9 +922,8 @@ fun MoreScreen(
         MoreCategorySheet.UPDATES -> AppUpdatesSheet(
             updateState = appUpdateState,
             onCheckForUpdates = onCheckForUpdates,
-            onStartUpdate = onStartUpdate,
-            onCompleteUpdate = onCompleteUpdate,
-            onOpenPlayStore = onOpenPlayStore,
+            onStartDownload = onStartDownload,
+            onInstallUpdate = onInstallUpdate,
             onDismiss = { activeSheet = null },
         )
         null -> Unit

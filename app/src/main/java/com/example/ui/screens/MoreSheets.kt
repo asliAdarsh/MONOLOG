@@ -28,7 +28,6 @@ import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.SystemUpdate
@@ -42,7 +41,6 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -63,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.data.model.AddonPlatform
 import com.example.data.remote.AppUpdateUiState
+import com.example.data.remote.UpdateDownloadState
 import com.example.data.model.LibrarySnapshot
 import com.example.data.model.MediaEntry
 import com.example.data.model.SortOrder
@@ -72,6 +71,7 @@ import com.example.data.model.ViewMode
 import com.example.ui.components.DropdownSelector
 import com.example.ui.components.EditorialPoster
 import com.example.ui.components.HairlineBadge
+import com.example.ui.components.UpdateProgressSection
 import com.example.ui.theme.LocalMonologColors
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -664,9 +664,8 @@ fun AddonsHubSheet(
 fun AppUpdatesSheet(
     updateState: AppUpdateUiState,
     onCheckForUpdates: () -> Unit,
-    onStartUpdate: (AppUpdateUiState.UpdateAvailable) -> Unit,
-    onCompleteUpdate: () -> Unit,
-    onOpenPlayStore: () -> Unit,
+    onStartDownload: () -> Unit,
+    onInstallUpdate: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val ext = LocalMonologColors.current
@@ -707,27 +706,22 @@ fun AppUpdatesSheet(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    val (headline, detail) = when (updateState) {
-                        AppUpdateUiState.Idle ->
-                            "Ready to check" to "Checks Google Play for the latest MONOLOG release without interrupting your library."
-                        AppUpdateUiState.Checking ->
-                            "Checking Google Play..." to "Querying Play In-App Updates for newer builds."
-                        is AppUpdateUiState.UpToDate ->
-                            "You are on the latest version" to "MONOLOG ${updateState.versionName} (build ${updateState.versionCode}) is up to date."
-                        is AppUpdateUiState.UpdateAvailable ->
-                            "Update available (Build ${updateState.availableVersionCode})" to "A newer release of MONOLOG is ready to download from Google Play."
-                        is AppUpdateUiState.Downloading ->
-                            "Downloading update..." to if (updateState.totalBytesToDownload > 0L) {
-                                "${updateState.bytesDownloaded / 1024} KB of ${updateState.totalBytesToDownload / 1024} KB"
-                            } else {
-                                "Preparing update package via Google Play..."
-                            }
-                        AppUpdateUiState.Downloaded ->
-                            "Update downloaded" to "Restart MONOLOG to apply the downloaded update."
-                        is AppUpdateUiState.PlayStoreUnavailable ->
-                            "Managed via Google Play" to updateState.message
-                        is AppUpdateUiState.Error ->
-                            "Update check paused" to updateState.message
+                    val (headline, detail) = when {
+                        updateState.isChecking ->
+                            "Checking for updates..." to "Querying the MONOLOG update manifest."
+                        updateState.downloadState is UpdateDownloadState.Downloading ->
+                            "Downloading update..." to "Downloading MONOLOG ${updateState.latestVersionName.ifBlank { "update" }} directly inside the app."
+                        updateState.downloadState is UpdateDownloadState.ReadyToInstall ->
+                            "Update downloaded" to "MONOLOG ${updateState.latestVersionName.ifBlank { "update" }} is ready to install."
+                        updateState.downloadState is UpdateDownloadState.Error ->
+                            "Update check failed" to "Retry the update check or download below."
+                        updateState.updateAvailable ->
+                            "Update available · ${updateState.latestVersionName} (Build ${updateState.latestVersionCode})" to
+                                "Download the APK directly inside MONOLOG and install it without leaving the app."
+                        updateState.hasChecked ->
+                            "You are on the latest version" to "MONOLOG ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE}) is up to date."
+                        else ->
+                            "Ready to check" to "Checks the update manifest for the latest MONOLOG release."
                     }
 
                     Text(
@@ -740,48 +734,49 @@ fun AppUpdatesSheet(
                         color = ext.mutedText,
                     )
 
-                    if (updateState is AppUpdateUiState.Downloading) {
-                        val fraction = updateState.progressFraction
-                        if (fraction != null) {
-                            LinearProgressIndicator(
-                                progress = { fraction },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        } else {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        }
+                    if (updateState.changelog.isNotBlank() &&
+                        (updateState.updateAvailable || updateState.downloadState is UpdateDownloadState.ReadyToInstall)
+                    ) {
+                        Text(
+                            text = "RELEASE NOTES",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.mutedText,
+                        )
+                        Text(
+                            text = updateState.changelog,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
+
+                    UpdateProgressSection(downloadState = updateState.downloadState)
                 }
             }
 
-            when (updateState) {
-                is AppUpdateUiState.UpdateAvailable -> {
+            when {
+                updateState.downloadState is UpdateDownloadState.ReadyToInstall -> {
                     Button(
-                        onClick = { onStartUpdate(updateState) },
+                        onClick = onInstallUpdate,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .testTag("start_update_button"),
-                    ) {
-                        Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Download & Install Update")
-                    }
-                }
-                AppUpdateUiState.Downloaded -> {
-                    Button(
-                        onClick = onCompleteUpdate,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("complete_update_button"),
+                            .testTag("install_update_button"),
                     ) {
                         Icon(Icons.Outlined.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Restart to Install Update")
+                        Text("Install Update")
                     }
                 }
-                AppUpdateUiState.Checking -> {
+                updateState.downloadState is UpdateDownloadState.Downloading -> {
+                    Button(
+                        onClick = {},
+                        enabled = false,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text("Downloading…")
+                    }
+                }
+                updateState.isChecking -> {
                     Button(
                         onClick = {},
                         enabled = false,
@@ -792,10 +787,24 @@ fun AppUpdatesSheet(
                         Text("Checking...")
                     }
                 }
+                updateState.updateAvailable -> {
+                    val failed = updateState.downloadState is UpdateDownloadState.Error
+                    Button(
+                        onClick = onStartDownload,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("start_update_button"),
+                    ) {
+                        Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(if (failed) "Retry Download" else "Download Update")
+                    }
+                }
                 else -> {
                     Button(
                         onClick = onCheckForUpdates,
-                        enabled = updateState !is AppUpdateUiState.Downloading,
+                        enabled = !updateState.isChecking,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
@@ -808,16 +817,22 @@ fun AppUpdatesSheet(
                 }
             }
 
-            OutlinedButton(
-                onClick = onOpenPlayStore,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("open_play_store_button"),
+            if (updateState.updateAvailable &&
+                updateState.downloadState !is UpdateDownloadState.Downloading &&
+                updateState.downloadState !is UpdateDownloadState.ReadyToInstall
             ) {
-                Icon(Icons.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Open Google Play Listing")
+                OutlinedButton(
+                    onClick = onCheckForUpdates,
+                    enabled = !updateState.isChecking,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("check_updates_button"),
+                ) {
+                    Icon(Icons.Outlined.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Check for Updates Again")
+                }
             }
         }
     }

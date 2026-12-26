@@ -231,10 +231,15 @@
 - **Local Cache Management**: Clear the local catalog cache from `More → Cloud Sync & Offline Mode` or the confirmation dialog.
 
 ### 10. In-App Updates & Delivery
-- **Google Play In-App Updates** (`play:app-update-ktx`):
-  - Automatic update check on app resume and manual check from `More → App Updates`.
-  - Flexible update download with progress reporting, restart-to-install banner/action, and up-to-date status.
-  - Graceful fallback to open the Google Play listing when the Play Store is unavailable.
+- **Self-Contained In-App Updater** (`AppUpdateHelper.kt` + `UpdateComponents.kt`):
+  - Single shared controller wired through `MonologViewModel` so the startup popup, optional notification, and `More → Account → App Updates` stay in sync.
+  - Fetches an HTTPS JSON manifest (`versionCode`, `versionName`, `apkUrl`, `notes`) and compares `versionCode` against `BuildConfig.VERSION_CODE` on launch and manual checks.
+  - **Startup popup** with **Update Now** / **Later**: downloads the APK directly inside the app (never opening a browser as the primary flow), streams to `cache/updates/monolog-update.apk.part`, and atomically moves it to `monolog-update.apk` on completion.
+  - Live `LinearProgressIndicator` with percentage and MB readout in both the popup and **App Updates** settings sheet; **Install Update** appears once ready; errors show retry controls.
+  - **Later** dismisses the popup without cancelling an in-flight download; optional notification progress/completion updates (Android 13+ `POST_NOTIFICATIONS` requested safely) reopen the in-app install prompt.
+  - **Direct APK install**: `FileProvider` (`${applicationId}.fileprovider`, `cache-path updates/`), `REQUEST_INSTALL_PACKAGES`, and the Android 8+ `canRequestPackageInstalls()` check that opens **Install unknown apps** settings when needed.
+  - **Same-key requirement**: in-place APK updates only succeed when the downloaded APK is signed with the exact same signing key as the installed MONOLOG build. Never commit keystores, `.env`, or Firebase config files.
+  - Manifest location is `BuildConfig.UPDATE_MANIFEST_URL` (default `docs/update-manifest.json`; override with `-PUPDATE_MANIFEST_URL=...` or the `UPDATE_MANIFEST_URL` environment variable).
 - **GitHub Actions CI**: `.github/workflows/build-apk.yml` builds a debug APK from repository secrets and uploads the APK artifact.
 
 ---
@@ -248,7 +253,7 @@
 | **Networking & Media** | OkHttp, `org.json`, Coil image loading, Cloudinary unsigned uploads, GIPHY API |
 | **Catalog & Knowledge** | TMDB v3, AniList GraphQL, Jikan v4, OMDb API |
 | **Backend & AI** | Firebase Auth, Cloud Firestore, Firebase App Check, Firebase AI Logic (`Firebase.ai` / Gemini), BYOK OpenAI-compatible HTTP client |
-| **Identity & Updates** | Jetpack Credential Manager (`googleid`), Google Play In-App Updates (`app-update-ktx`) |
+| **Identity & Updates** | Jetpack Credential Manager (`googleid`), self-contained OkHttp APK updater with `FileProvider` + `NotificationCompat` |
 | **Build & Tooling** | Gradle Kotlin DSL, Secrets Gradle Plugin, KSP, AGP 9.1.1, Kotlin 2.4.21, Compose BOM 2026.06.01 |
 | **Testing** | JUnit 4, Robolectric (`:app:testDebugUnitTest`), Firestore Rules Tests (`firestore.test.js`) |
 
@@ -283,7 +288,7 @@ MainActivity
 │   ├── firebase_applet_config.xml.example  # Safe template for Firestore ID & reCAPTCHA key
 │   ├── build.gradle.kts                    # App module, SDKs, signing, dependencies
 │   └── src/main/java/com/example/
-│       ├── MainActivity.kt                 # Entry point, auth gate, adaptive shell, Play updates
+│       ├── MainActivity.kt                 # Entry point, auth gate, adaptive shell, in-app update prompt/install
 │       ├── data/
 │       │   ├── local/                      # Room DB/DAO/entities, DataStore PreferencesStore
 │       │   ├── model/                      # Catalog models, Firestore DTOs, taxonomies, themes
@@ -291,7 +296,7 @@ MainActivity
 │       │                                   # CatalogRepository, AiSearchRepository, ByokLlmClient,
 │       │                                   # ByokKeyVault, AuthHelper, AppCheckConfig,
 │       │                                   # MonologSyncRepository, PortabilityService,
-│       │                                   # CloudinaryUploader, AppUpdateHelper, FirestoreErrorHandler
+│       │                                   # CloudinaryUploader, AppUpdateHelper (manifest + APK downloader), FirestoreErrorHandler
 │       └── ui/
 │           ├── components/                 # AuthScreen, TitleDetailSheet, MediaCards, FilterPanel,
 │           │                               # FullPageFilterScreen, MonologArtwork, ByokConfigSheet,
@@ -362,6 +367,7 @@ All confidential credentials live in `.env` (already excluded by `.gitignore` al
 | `FIREBASE_WEB_OAUTH_CLIENT_ID` | Yes | Web OAuth client for Credential Manager |
 | `FIRESTORE_DATABASE_ID` | Yes | Generates `firebase_applet_config.xml` |
 | `RECAPTCHA_SITE_KEY` | Yes | Firebase App Check reCAPTCHA provider for release builds |
+| `UPDATE_MANIFEST_URL` | Optional (build-time) | Overrides the HTTPS update manifest URL (`versionCode`, `versionName`, `apkUrl`, `notes`); not part of `.env` startup generation |
 
 > `AniList`/`Jikan` catalog calls and Gemini story search via Firebase AI Logic (App Check) do not require API keys in `.env`.
 
@@ -399,6 +405,7 @@ All confidential credentials live in `.env` (already excluded by `.gitignore` al
 | Release APK | `./gradlew :app:assembleRelease` |
 
 - `app/src/test/java/com/example/MonologDomainTest.kt` covers taxonomy counts, rating conversion, JSON round-trips, offline AI story ranking, Room metadata round-trips, API-key placeholder handling, search ranking, theme round-trips, and auth validation.
+- `app/src/test/java/com/example/AppUpdateHelperTest.kt` covers update version comparison and manifest parsing/validation.
 - `app/src/test/java/com/example/ExampleRobolectricTest.kt` covers Android resource/context checks.
 - **CI**: `.github/workflows/build-apk.yml` runs on pushes to `main` or manual dispatch, restores `.env` and the debug keystore from repository secrets, builds the debug APK, and uploads it as the `monolog-debug-apk` artifact.
 
@@ -418,6 +425,7 @@ All confidential credentials live in `.env` (already excluded by `.gitignore` al
 ## Security Notes
 
 - Third-party API keys injected into `BuildConfig` (such as `TMDB_API_KEY`, `OMDB_API_KEY`, `GIPHY_API_KEY`, and Cloudinary unsigned settings) are bundled inside the compiled APK, where a determined actor could inspect them via reverse engineering. Keep `.env` and Firebase config files untracked in Git and apply provider-side key restrictions for production releases.
+- In-app APK updates require the update APK to be signed with the exact same signing key as the installed build; mismatched signing keys make Android's package installer reject the update. Keystores, `.env`, and Firebase secrets stay untracked.
 - BYOK provider API keys are encrypted with Android Keystore AES/GCM and never leave the device except over HTTPS to the selected provider; they are excluded from Firestore sync and backup exports.
 - External media and trailer URLs are validated (HTTPS / safe URL checks) before opening or rendering.
 - Firestore security rules enforce per-user ownership and validated public/community writes.

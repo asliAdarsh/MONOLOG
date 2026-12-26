@@ -19,6 +19,13 @@ android {
     versionCode = 1
     versionName = "1.0"
 
+    // In-app update manifest. Override with -PUPDATE_MANIFEST_URL=... or the UPDATE_MANIFEST_URL env var.
+    val updateManifestUrl = (project.findProperty("UPDATE_MANIFEST_URL") as String?)
+      ?: System.getenv("UPDATE_MANIFEST_URL")
+      ?: "https://raw.githubusercontent.com/asliAdarsh/MONOLOG/main/docs/update-manifest.json"
+    val escapedUpdateManifestUrl = updateManifestUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+    buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$escapedUpdateManifestUrl\"")
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
@@ -78,6 +85,7 @@ secrets {
   ignoreList.add("FIREBASE_.*")
   ignoreList.add("FIRESTORE_.*")
   ignoreList.add("RECAPTCHA_.*")
+  ignoreList.add("UPDATE_MANIFEST_URL")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
@@ -122,8 +130,6 @@ dependencies {
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
-  implementation(libs.play.app.update)
-  implementation(libs.play.app.update.ktx)
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)

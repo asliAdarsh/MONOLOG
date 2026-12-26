@@ -1,5 +1,6 @@
 package com.example.ui.viewmodel
 
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -34,11 +35,13 @@ import com.example.data.model.UserMediaState
 import com.example.data.model.UserPreferences
 import com.example.data.model.ViewMode
 import com.example.data.remote.AiSearchRepository
+import com.example.data.remote.AppUpdateUiState
 import com.example.data.remote.ByokKeyVault
 import com.example.data.remote.ByokLlmClient
 import com.example.data.remote.CatalogRepository
 import com.example.data.remote.GiphyClient
 import com.example.data.remote.GiphyGif
+import com.example.data.remote.MonologAppUpdateController
 import com.example.data.remote.MonologSyncRepository
 import com.example.data.remote.PortabilityService
 import com.example.data.remote.isSafeExternalMediaUrl
@@ -90,7 +93,10 @@ class MonologViewModel(
     private val giphyClient: GiphyClient = GiphyClient(),
     private val byokKeyVault: ByokKeyVault? = null,
     private val byokLlmClient: ByokLlmClient = ByokLlmClient(),
+    private val appUpdateController: MonologAppUpdateController,
 ) : ViewModel() {
+
+    val appUpdateState: StateFlow<AppUpdateUiState> = appUpdateController.state
 
     val isOmdbConfigured: Boolean
         get() = catalogRepository.isOmdbConfigured()
@@ -345,6 +351,7 @@ class MonologViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     init {
+        appUpdateController.checkForUpdates(showPopup = true, silent = true)
         viewModelScope.launch {
             syncRepository.ensureSeeded()
         }
@@ -1276,6 +1283,38 @@ class MonologViewModel(
                 _statusBanner.value = "Turn off Offline Mode to delete this ${label.lowercase()}."
             }
         }
+    }
+
+    // In-App Updates
+    fun checkForUpdates(manual: Boolean = true) {
+        appUpdateController.checkForUpdates(showPopup = false, silent = !manual)
+    }
+
+    fun startUpdateDownload() {
+        appUpdateController.startUpdateDownload()
+    }
+
+    fun dismissUpdatePopup() {
+        appUpdateController.dismissUpdatePopup()
+    }
+
+    fun showUpdatePrompt() {
+        appUpdateController.showUpdatePrompt()
+    }
+
+    fun setUpdateAppForeground(inForeground: Boolean) {
+        appUpdateController.setAppInForeground(inForeground)
+    }
+
+    fun installReadyUpdate(context: Context) {
+        appUpdateController.installReadyUpdate(context).onFailure { err ->
+            _statusBanner.value = err.localizedMessage ?: "Could not install the update."
+        }
+    }
+
+    override fun onCleared() {
+        appUpdateController.dispose()
+        super.onCleared()
     }
 
     // Profile Look & Preferences

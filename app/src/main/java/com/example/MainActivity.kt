@@ -1,6 +1,9 @@
 package com.example
 
-import android.app.Activity
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -58,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -71,12 +75,13 @@ import com.example.data.model.MonologThemeMode
 import com.example.data.model.PublicUserProfile
 import com.example.data.model.ViewMode
 import com.example.data.remote.AiSearchRepository
-import com.example.data.remote.AppUpdateUiState
 import com.example.data.remote.ByokKeyVault
 import com.example.data.remote.CatalogRepository
+import com.example.data.remote.EXTRA_OPEN_UPDATE_PROMPT
 import com.example.data.remote.MonologAppUpdateController
 import com.example.data.remote.MonologSyncRepository
 import com.example.data.remote.PortabilityService
+import com.example.data.remote.UpdateDownloadState
 import com.example.data.remote.authStateFlow
 import com.example.data.remote.configureAppCheck
 import com.example.data.remote.signOut
@@ -86,6 +91,7 @@ import com.example.ui.components.HairlineBadge
 import com.example.ui.components.PublicCollectionDetailSheet
 import com.example.ui.components.PublicProfileSheet
 import com.example.ui.components.TitleDetailSheet
+import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.screens.AiSearchScreen
 import com.example.ui.screens.DiscussionScreen
 import com.example.ui.screens.ExploreScreen
@@ -97,16 +103,21 @@ import com.example.ui.viewmodel.MainTab
 import com.example.ui.viewmodel.MonologViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : ComponentActivity() {
+    private val updatePromptSignal = MutableStateFlow(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         configureAppCheck(this, intent)
+        handleUpdateIntent(intent)
         enableEdgeToEdge()
 
         setContent {
             val authUser by Firebase.auth.authStateFlow()
                 .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+            val promptSignal by updatePromptSignal.collectAsStateWithLifecycle()
 
             val user = authUser
             if (user == null) {
@@ -131,13 +142,31 @@ class MainActivity : ComponentActivity() {
                                     portabilityService = PortabilityService(),
                                     currentUserId = user.uid,
                                     byokKeyVault = byokKeyVault,
+                                    appUpdateController = MonologAppUpdateController(appContext),
                                 )
                             }
                         },
                     )
-                    MonologAppShell(viewModel = viewModel)
+                    MonologAppShell(
+                        viewModel = viewModel,
+                        updatePromptSignal = promptSignal,
+                        onUpdatePromptHandled = { updatePromptSignal.value = 0 },
+                    )
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleUpdateIntent(intent)
+    }
+
+    private fun handleUpdateIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_UPDATE_PROMPT, false) == true) {
+            intent.removeExtra(EXTRA_OPEN_UPDATE_PROMPT)
+            updatePromptSignal.value += 1
         }
     }
 }
@@ -158,7 +187,17 @@ private val NAV_TABS = listOf(
 )
 
 @Composable
-private fun MonologAppShell(viewModel: MonologViewModel) {
+private fun MonologAppShell(
+    viewModel: MonologViewModel,
+    updatePromptSignal: Int,
+    onUpdatePromptHandled: () -> Unit,
+) {
+    LaunchedEffect(updatePromptSignal) {
+        if (updatePromptSignal > 0) {
+            viewModel.showUpdatePrompt()
+            onUpdatePromptHandled()
+        }
+    }
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val cachedMedia by viewModel.cachedMedia.collectAsStateWithLifecycle()
     val mediaById by viewModel.mediaById.collectAsStateWithLifecycle()
@@ -227,31 +266,36 @@ private fun MonologAppShell(viewModel: MonologViewModel) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val credentialManager = remember(context) { CredentialManager.create(context) }
-    val updateController = remember(context) { MonologAppUpdateController(context) }
-    val appUpdateState by updateController.state.collectAsStateWithLifecycle()
+    val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
-    val updateFlowLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult(),
-    ) { result ->
-        if (result.resultCode != Activity.RESULT_OK) {
-            updateController.onActivityResultCancelled()
-        }
-    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { }
 
-    DisposableEffect(lifecycleOwner, updateController) {
+    val requestUpdateDownload: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        viewModel.startUpdateDownload()
+    }
+    val installReadyUpdate: () -> Unit = { viewModel.installReadyUpdate(context) }
+
+    DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                updateController.checkForUpdates(
-                    silent = true,
-                    resumedLauncher = updateFlowLauncher,
-                )
+            when (event) {
+                Lifecycle.Event.ON_START -> viewModel.setUpdateAppForeground(true)
+                Lifecycle.Event.ON_STOP -> viewModel.setUpdateAppForeground(false)
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
+        viewModel.setUpdateAppForeground(true)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            updateController.dispose()
         }
     }
 
@@ -261,15 +305,16 @@ private fun MonologAppShell(viewModel: MonologViewModel) {
         viewModel.dismissBanner()
     }
 
-    LaunchedEffect(appUpdateState) {
-        if (appUpdateState is AppUpdateUiState.Downloaded) {
+    val readyApkFile = (appUpdateState.downloadState as? UpdateDownloadState.ReadyToInstall)?.apkFile
+    LaunchedEffect(readyApkFile, appUpdateState.showPopup) {
+        if (readyApkFile != null && !appUpdateState.showPopup) {
             val res = snackbarHostState.showSnackbar(
-                message = "MONOLOG update downloaded and ready.",
-                actionLabel = "Restart",
+                message = "MONOLOG update downloaded.",
+                actionLabel = "Install",
                 duration = SnackbarDuration.Long,
             )
             if (res == SnackbarResult.ActionPerformed) {
-                updateController.completeUpdate()
+                viewModel.installReadyUpdate(context)
             }
         }
     }
@@ -553,21 +598,22 @@ private fun MonologAppShell(viewModel: MonologViewModel) {
                                 onClearByokTestStatus = viewModel::clearByokTestStatus,
                                 openByokSignal = openByokSignal,
                                 appUpdateState = appUpdateState,
-                                onCheckForUpdates = {
-                                    updateController.checkForUpdates(
-                                        silent = false,
-                                        resumedLauncher = updateFlowLauncher,
-                                    )
-                                },
-                                onStartUpdate = { available ->
-                                    updateController.startUpdate(updateFlowLauncher, available)
-                                },
-                                onCompleteUpdate = { updateController.completeUpdate() },
-                                onOpenPlayStore = { updateController.openPlayStoreListing(context) },
+                                onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
+                                onStartDownload = requestUpdateDownload,
+                                onInstallUpdate = installReadyUpdate,
                             )
                         }
                     }
                 }
+            }
+
+            if (appUpdateState.showPopup) {
+                UpdateAvailableDialog(
+                    state = appUpdateState,
+                    onUpdateNow = requestUpdateDownload,
+                    onInstallNow = installReadyUpdate,
+                    onLater = { viewModel.dismissUpdatePopup() },
+                )
             }
 
             // Global Title Detail Modal Bottom Sheet
