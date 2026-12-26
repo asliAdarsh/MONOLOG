@@ -21,33 +21,25 @@
 
 ---
 
-**MONOLOG** unifies **Movies**, **TV Shows**, and **Anime** inside one calm, high-contrast Android workspace. Live catalog metadata, original posters, trailers, and external critic scores from **TMDB**, **AniList**, **Jikan**, and **OMDb** are paired with an offline-first **Room** cache, **Cloud Firestore** sync, **Gemini** natural-language story discovery (with optional Bring-Your-Own-Key LLM providers), public profiles, shared collections, reviews, discussions, and full list portability.
+**MONOLOG** unifies **Movies**, **TV Shows**, and **Anime** inside one calm, high-contrast Android workspace. Live catalog metadata, original posters, trailers, and external critic scores from **TMDB**, **AniList**, **Jikan**, and **OMDb** are paired with an offline-first **Room** cache, **Cloud Firestore** sync, **Gemini** natural-language story discovery (with optional Bring-Your-Own-Key LLM providers), public profiles, shared collections, reviews, discussions, media sharing, in-app APK updates, and full list portability.
 
 ---
 
 ## Table of Contents
 
 - [Screenshots](#screenshots)
+- [Latest Release & Download](#latest-release--download)
 - [Features](#features)
   - [1. Live Explore & Catalog Discovery](#1-live-explore--catalog-discovery)
   - [2. Unified Search & AI Story Search](#2-unified-search--ai-story-search)
   - [3. Title Details, Cast & Crew, Trailers & Ratings](#3-title-details-cast--crew-trailers--ratings)
   - [4. Personal Library, Collections & Insights](#4-personal-library-collections--insights)
   - [5. Profiles, Public Collections & Community Reviews](#5-profiles-public-collections--community-reviews)
-  - [6. Discussion Hub & Media Sharing](#6-discussion-hub--media-sharing)
+  - [6. Discussion Hub, Comment Moderation & Media Sharing](#6-discussion-hub-comment-moderation--media-sharing)
   - [7. Editorial Themes, Accessibility & Personalization](#7-editorial-themes-accessibility--personalization)
   - [8. Authentication, Offline-First Sync & Security](#8-authentication-offline-first-sync--security)
   - [9. Backups, Snapshots & Cross-Platform Import/Export](#9-backups-snapshots--cross-platform-importexport)
   - [10. In-App Updates & Delivery](#10-in-app-updates--delivery)
-- [Tech Stack](#tech-stack)
-- [Architecture Overview](#architecture-overview)
-- [Project Structure](#project-structure)
-- [Setup & Secret Configuration](#setup--secret-configuration)
-- [Environment Variables](#environment-variables)
-- [Firebase & Firestore Setup](#firebase--firestore-setup)
-- [Build, Test & CI](#build-test--ci)
-- [Data Sources & Attribution](#data-sources--attribution)
-- [Security Notes](#security-notes)
 - [License](#license)
 
 ---
@@ -59,7 +51,6 @@
     <tr>
       <td align="center"><strong>Explore &amp; Live Catalog</strong></td>
       <td align="center"><strong>AI Story Search</strong></td>
-      <td align="center"><strong>Themes &amp; Settings</strong></td>
     </tr>
     <tr>
       <td align="center">
@@ -68,12 +59,29 @@
       <td align="center">
         <img src="docs/screenshots/ai_search.jpg" alt="MONOLOG AI Story Search matching plot descriptions" width="250" />
       </td>
+    </tr>
+    <tr>
+      <td align="center"><strong>Discussion Hub</strong></td>
+      <td align="center"><strong>Themes &amp; Settings</strong></td>
+    </tr>
+    <tr>
+      <td align="center">
+        <img src="docs/screenshots/discussion.jpg" alt="MONOLOG Discussion feed with a spoiler-blurred community post, upvote count, and comments" width="250" />
+      </td>
       <td align="center">
         <img src="docs/screenshots/themes_more.jpg" alt="MONOLOG More screen with Lavender theme and settings" width="250" />
       </td>
     </tr>
   </table>
 </div>
+
+---
+
+## Latest Release & Download
+
+- **Latest Release:** [Download the latest MONOLOG APK](https://github.com/asliAdarsh/MONOLOG/releases/latest)
+- **Requires:** Android 7.0+ (API 24+)
+- After installing, new versions can also be downloaded and installed directly inside the app from **More → Account → App Updates** or the startup update popup.
 
 ---
 
@@ -88,7 +96,7 @@
   - **Collections** — public community collections published by other users.
   - **Reviews** — community reviews across titles, searchable by title or `@user`.
 - **Popularity- & Credit-First Ranking**: Prioritizes exact title matches and high-popularity works, while resolving **directors, creators, cast, crew, and anime staff** (`person` / `staff` search) into interactive filmographies.
-- **Deep Multi-Criteria Filtering** (dedicated full-page filter sheet):
+- **Deep Multi-Criteria Filtering**:
   - Medium: `All`, `Movies`, `TV Shows`, `Anime`
   - Genres: **23** movie/TV genres and **67** anime genres (taxonomy-aware by medium)
   - Streaming platforms: **10** (`Netflix`, `Amazon Prime`, `HBO`, `Apple Original`, `Hotstar`, `Zee5`, `MX Player`, `Sony Liv`, `Crunchyroll`, `Jio Cinema`)
@@ -99,7 +107,7 @@
 - **Adaptive Layouts**: Switch between **Grid** and **Rows** view with optional **Compact Density**; responsive **NavigationBar** on phones and **NavigationRail** on tablets/foldables (`≥ 600dp`).
 - **Infinite Catalog Pagination**: `Load More Titles` continues fetching live pages with retry and empty-state recovery (`Reset Filters`, `Refresh`, `Retry`).
 - **Quick Actions on Cards**: Open details, watch trailer, set/clear watch status, add/remove titles from collections, and optionally hide personal ratings.
-- **Offline Catalog Cache**: Hydrated media entries and artist profiles are stored in Room so previously viewed titles remain browsable offline.
+- **Offline Catalog Cache**: Hydrated media entries and artist profiles are stored locally so previously viewed titles remain browsable offline.
 
 ### 2. Unified Search & AI Story Search
 - **Two Search Modes** in the **Search** tab:
@@ -110,7 +118,7 @@
 - **Relevance & Explanations**: Each AI match shows a match relevance percentage (`1–100%`) and a short explanation of why it fits the query.
 - **Filter-Aware AI Results**: Constrain AI discovery by medium, genre, streaming platform, release year range, minimum rating, minimum match relevance threshold (`0–100%`, default `35%`), and whether `Plan to Watch` titles appear.
 - **AI Result Controls**: Example prompt chips, configurable provider pill, retry on error, clear filters, and empty-state handling when no match meets the threshold.
-- **Offline Room Fallback**: When **Offline Mode** is enabled, AI queries score and rank cached Room titles locally without network access; cached-title matching also acts as a fallback when live metadata hydration fails.
+- **Offline Fallback**: When **Offline Mode** is enabled, AI queries score and rank cached titles locally without network access; cached-title matching also acts as a fallback when live metadata hydration fails.
 - **Bring Your Own Key (BYOK) LLM Support**:
   - **Providers**: Built-in Firebase AI Logic, OpenAI, Anthropic (Claude), Google Gemini, OpenRouter, OpenCode (**Zen** and **Go** plans), DeepSeek, and Custom OpenAI-compatible endpoints.
   - Curated model lists per provider, custom model ID, optional base URL override, fetch-models, and **Test Connection**.
@@ -119,7 +127,7 @@
 ### 3. Title Details, Cast & Crew, Trailers & Ratings
 - **Rich Title Detail Sheet**:
   - Backdrop/poster art, title, media type, release year, runtime/duration, genres, mood tags, synopsis, and external ratings.
-  - **External Critic Scores**: IMDb, Rotten Tomatoes, and Metacritic ratings hydrated through **OMDb** (when `OMDB_API_KEY` is configured).
+  - **External Critic Scores**: IMDb, Rotten Tomatoes, and Metacritic ratings hydrated through **OMDb**.
   - **Watch Trailer**: Safe HTTPS YouTube trailer launch with label.
   - **Watch Status & Personal Tracking**: Set/clear the 1-to-1 status tag (`Watching`, `Finished`, `On Hold`, `Dropped`, `Plan to Watch`), rate `1–10`, and write/edit/delete a personal review.
   - **Community Reviews**: Read other users' published reviews for the title and open their public profiles.
@@ -153,9 +161,9 @@
 - **Public Profile Contents**: Avatar, banner, handle, bio, favorite medium, public collection count, review count, and tabs for **Public Collections** and **Reviews**.
 - **Public Collections**: Browse published collections from the Explore → Collections feed, open a collection detail sheet, and inspect titles.
 - **Community Reviews Feed**: Explore → Reviews shows reviews published by users with search by title or user, rating badges, and profile links.
-- **Public Profile Sync**: Public profile stats and public collection metadata stay in sync through Firestore (`publicProfiles`, `publicCollections`, `publicReviews`).
+- **Reliable Image Uploads**: Selected avatars, banners, and media images are validated and decoded safely before compression/upload; corrupt or unsupported files show a clear message instead of silently failing.
 
-### 6. Discussion Hub & Media Sharing
+### 6. Discussion Hub, Comment Moderation & Media Sharing
 - **Community Posts**:
   - Create, edit, and delete posts with a headline and body.
   - Link a post to a specific Movie, TV Show, or Anime using a live title picker search.
@@ -165,12 +173,17 @@
 - **Threaded Comments & Replies**:
   - Comment on posts or titles, reply inline to comments, like/unlike comments and replies.
   - Author avatars, display names, and handles link to public profiles.
+- **Comment & Reply Deletion**:
+  - **Post authors** can delete any comment or reply on their post.
+  - **Comment/reply authors** can delete their own comments and replies.
+  - Other users cannot delete comments they do not own and are not the post author of.
+  - Deletion requires confirmation; deleted parent replies remain visible as top-level comments.
 - **Rich Media Attachments**:
   - Attach an **image** or **video** to posts via gallery upload (Cloudinary) or HTTPS URL paste.
   - Post video preview dialog.
   - Attach **GIFs** to comments: live **GIPHY** search/trending with key, paste any GIF URL, or upload an image from the gallery to Cloudinary.
   - Safe URL validation for external media links.
-- **Cloud Community Sync**: Community posts, comments, upvotes, and likes sync through Firestore (`communityPosts`) when online; local copies keep the discussion hub usable offline and queue edits for sync.
+- **Cloud Community Sync**: Community posts, comments, upvotes, and likes sync through Firestore when online; local copies keep the discussion hub usable offline and queue edits for sync.
 
 ### 7. Editorial Themes, Accessibility & Personalization
 - **8 Built-In Color Themes**:
@@ -193,7 +206,7 @@
 
 ### 8. Authentication, Offline-First Sync & Security
 - **Flexible Sign-In**:
-  - **Google Sign-In** via Jetpack `CredentialManager` (`GetSignInWithGoogleOption`).
+  - **Google Sign-In** via Jetpack `CredentialManager`.
   - **Email & Password** sign-in with either **username or email**.
   - **Create Account** with unique `@handle` registration.
   - **Forgot Password** via Firebase password-reset email.
@@ -210,7 +223,7 @@
   - Remote media-state and playlist listeners reconcile local Room data when online, then hydrate missing catalog metadata.
   - Snapshots, profile edits, collections, reviews, discussions, and comments are written through with failure handling and status banners.
 - **Firebase App Check**: Debug App Check provider for debug builds; reCAPTCHA provider with the configured site key for release builds.
-- **Security Rules**: Per-user Firestore rules (`firestore.rules`) enforcing ownership and validated public writes, plus Firestore rules unit tests (`firestore.test.js`).
+- **Security Rules**: Per-user Firestore rules enforcing ownership and validated public writes, including comment deletion permissions for post authors and comment authors.
 
 ### 9. Backups, Snapshots & Cross-Platform Import/Export
 - **Point-in-Time Snapshots**:
@@ -231,204 +244,27 @@
 - **Local Cache Management**: Clear the local catalog cache from `More → Cloud Sync & Offline Mode` or the confirmation dialog.
 
 ### 10. In-App Updates & Delivery
-- **Self-Contained In-App Updater** (`AppUpdateHelper.kt` + `UpdateComponents.kt`):
-  - Single shared controller wired through `MonologViewModel` so the startup popup, optional notification, and `More → Account → App Updates` stay in sync.
-  - Fetches an HTTPS JSON manifest (`versionCode`, `versionName`, `apkUrl`, `notes`) and compares `versionCode` against `BuildConfig.VERSION_CODE` on launch and manual checks.
-  - **Startup popup** with **Update Now** / **Later**: downloads the APK directly inside the app (never opening a browser as the primary flow), streams to `cache/updates/monolog-update.apk.part`, and atomically moves it to `monolog-update.apk` on completion.
-  - Live `LinearProgressIndicator` with percentage and MB readout in both the popup and **App Updates** settings sheet; **Install Update** appears once ready; errors show retry controls.
-  - **Later** dismisses the popup without cancelling an in-flight download; optional notification progress/completion updates (Android 13+ `POST_NOTIFICATIONS` requested safely) reopen the in-app install prompt.
-  - **Direct APK install**: `FileProvider` (`${applicationId}.fileprovider`, `cache-path updates/`), `REQUEST_INSTALL_PACKAGES`, and the Android 8+ `canRequestPackageInstalls()` check that opens **Install unknown apps** settings when needed.
-  - **Same-key requirement**: in-place APK updates only succeed when the downloaded APK is signed with the exact same signing key as the installed MONOLOG build. Never commit keystores, `.env`, or Firebase config files.
-  - Manifest location is `BuildConfig.UPDATE_MANIFEST_URL` (default `docs/update-manifest.json`; override with `-PUPDATE_MANIFEST_URL=...` or the `UPDATE_MANIFEST_URL` environment variable).
-- **GitHub Actions CI**: `.github/workflows/build-apk.yml` builds a debug APK from repository secrets and uploads the APK artifact.
-
----
-
-## Tech Stack
-
-| Layer | Technologies |
-| :--- | :--- |
-| **UI & Design** | Kotlin, Jetpack Compose, Material Design 3, Coil (`coil-compose`), Edge-to-Edge (`enableEdgeToEdge`) |
-| **Architecture** | MVVM (`MonologViewModel`), Kotlin `StateFlow`, Room offline cache, DataStore Preferences |
-| **Networking & Media** | OkHttp, `org.json`, Coil image loading, Cloudinary unsigned uploads, GIPHY API |
-| **Catalog & Knowledge** | TMDB v3, AniList GraphQL, Jikan v4, OMDb API |
-| **Backend & AI** | Firebase Auth, Cloud Firestore, Firebase App Check, Firebase AI Logic (`Firebase.ai` / Gemini), BYOK OpenAI-compatible HTTP client |
-| **Identity & Updates** | Jetpack Credential Manager (`googleid`), self-contained OkHttp APK updater with `FileProvider` + `NotificationCompat` |
-| **Build & Tooling** | Gradle Kotlin DSL, Secrets Gradle Plugin, KSP, AGP 9.1.1, Kotlin 2.4.21, Compose BOM 2026.06.01 |
-| **Testing** | JUnit 4, Robolectric (`:app:testDebugUnitTest`), Firestore Rules Tests (`firestore.test.js`) |
-
----
-
-## Architecture Overview
-
-```text
-MainActivity
- ├── Auth gate (Firebase Auth + Credential Manager)
- └── MonologAppShell
-      ├── NavigationBar / NavigationRail  (Explore · Collection · Search · Discussion · More)
-      ├── MonologViewModel  (StateFlow, per-user scoping)
-      │    ├── MonologSyncRepository   → Room + DataStore ↔ Firestore + public/community collections
-      │    ├── CatalogRepository       → TMDB / AniList / Jikan / OMDb → Room cache
-      │    ├── AiSearchRepository      → Firebase AI Logic (Gemini) + offline fallback
-      │    ├── ByokLlmClient           → OpenAI-compatible providers via encrypted keys
-      │    ├── PortabilityService      → JSON / CSV / MAL / Letterboxd / IMDb / AniList
-      │    └── CloudinaryUploader      → Avatars, banners, post/comment images
-      └── Screens & Sheets
-           ├── ExploreScreen, AiSearchScreen, FoldersScreen, DiscussionScreen, MoreScreen
-           └── TitleDetailSheet, ArtistProfileSheet, PublicProfileSheet, ByokConfigSheet, ...
-```
-
----
-
-## Project Structure
-
-```text
-├── app/
-│   ├── google-services.json.example        # Safe template for Firebase client config
-│   ├── firebase_applet_config.xml.example  # Safe template for Firestore ID & reCAPTCHA key
-│   ├── build.gradle.kts                    # App module, SDKs, signing, dependencies
-│   └── src/main/java/com/example/
-│       ├── MainActivity.kt                 # Entry point, auth gate, adaptive shell, in-app update prompt/install
-│       ├── data/
-│       │   ├── local/                      # Room DB/DAO/entities, DataStore PreferencesStore
-│       │   ├── model/                      # Catalog models, Firestore DTOs, taxonomies, themes
-│       │   └── remote/                     # TmdbClient, AniListAndJikanClient, OmdbAndGiphyClients,
-│       │                                   # CatalogRepository, AiSearchRepository, ByokLlmClient,
-│       │                                   # ByokKeyVault, AuthHelper, AppCheckConfig,
-│       │                                   # MonologSyncRepository, PortabilityService,
-│       │                                   # CloudinaryUploader, AppUpdateHelper (manifest + APK downloader), FirestoreErrorHandler
-│       └── ui/
-│           ├── components/                 # AuthScreen, TitleDetailSheet, MediaCards, FilterPanel,
-│           │                               # FullPageFilterScreen, MonologArtwork, ByokConfigSheet,
-│           │                               # ArtistProfileSheet, PublicProfileSheet
-│           ├── screens/                    # ExploreScreen, FoldersScreen, AiSearchScreen,
-│           │                               # DiscussionScreen, MoreScreen, MoreSheets, MoreDialogs
-│           ├── theme/                      # Color.kt, Theme.kt, Type.kt
-│           └── viewmodel/                  # MonologViewModel.kt
-├── docs/
-│   ├── assets/monolog_icon.png             # README icon
-│   └── screenshots/                        # Showcase screenshots (explore, ai_search, themes_more)
-├── scripts/
-│   └── setup-secrets.sh                    # Generates gitignored Firebase config files from .env
-├── firestore.rules                         # Per-user + public/community Firestore security rules
-├── firebase-blueprint.json                 # Data model blueprint
-├── firebase.json / firestore.test.js       # Firestore emulator test config & rules tests
-├── .github/workflows/build-apk.yml         # CI debug APK build
-├── .env.example                            # Safe environment template (no real keys)
-├── metadata.json                           # AI Studio metadata
-├── gradle/libs.versions.toml               # Dependency catalog
-└── LICENSE                                 # MIT License
-```
-
----
-
-## Setup & Secret Configuration
-
-All confidential credentials live in `.env` (already excluded by `.gitignore` alongside `app/google-services.json`, `app/src/main/res/values/firebase_applet_config.xml`, and `*.keystore` / `*.jks` files) so you never accidentally push secrets to your repository.
-
-1. **Create your local `.env` from the template:**
-   ```bash
-   cp .env.example .env
-   ```
-2. **Fill in your credentials inside `.env`** (see the table below).
-3. **Generate the gitignored Firebase Android config files from `.env`:**
-   ```bash
-   ./scripts/setup-secrets.sh
-   ```
-4. **Enable Firebase providers & deploy security rules:**
-   - Enable **Google** and **Email/Password** providers in Firebase Authentication.
-   - Ensure a default Cloud Firestore database and database ID match your `.env`.
-   - Deploy `firestore.rules` to your Firestore database.
-   - Register the app's debug SHA-1/SHA-256 fingerprints for Google Sign-In and App Check.
-5. **Run unit tests and build:**
-   ```bash
-   ./gradlew :app:testDebugUnitTest
-   ./gradlew :app:assembleDebug
-   ```
-
----
-
-## Environment Variables
-
-| Variable | Required | Used For |
-| :--- | :---: | :--- |
-| `TMDB_API_KEY` | Yes | Live Movies & TV Shows discovery, search, and original posters |
-| `OMDB_API_KEY` | Optional | IMDb, Rotten Tomatoes, and Metacritic ratings on title details |
-| `GIPHY_API_KEY` | Optional | Live GIF search/trending in comments (URL paste and gallery upload still work) |
-| `CLOUDINARY_CLOUD_NAME` | Optional | Unsigned Cloudinary uploads for avatars, banners, post/comment images |
-| `CLOUDINARY_UPLOAD_PRESET` | Optional | Unsigned upload preset for Cloudinary |
-| `FIREBASE_PROJECT_NUMBER` | Yes | Generates `app/google-services.json` |
-| `FIREBASE_PROJECT_ID` | Yes | Generates `app/google-services.json` |
-| `FIREBASE_STORAGE_BUCKET` | Yes | Generates `app/google-services.json` |
-| `FIREBASE_APP_ID` | Yes | Generates `app/google-services.json` |
-| `FIREBASE_API_KEY` | Yes | Generates `app/google-services.json` |
-| `FIREBASE_ANDROID_OAUTH_CLIENT_ID` | Yes | Google Sign-In Android OAuth client |
-| `FIREBASE_ANDROID_CERT_HASH` | Yes | Debug/release signing certificate hash for Google Sign-In |
-| `FIREBASE_WEB_OAUTH_CLIENT_ID` | Yes | Web OAuth client for Credential Manager |
-| `FIRESTORE_DATABASE_ID` | Yes | Generates `firebase_applet_config.xml` |
-| `RECAPTCHA_SITE_KEY` | Yes | Firebase App Check reCAPTCHA provider for release builds |
-| `UPDATE_MANIFEST_URL` | Optional (build-time) | Overrides the HTTPS update manifest URL (`versionCode`, `versionName`, `apkUrl`, `notes`); not part of `.env` startup generation |
-
-> `AniList`/`Jikan` catalog calls and Gemini story search via Firebase AI Logic (App Check) do not require API keys in `.env`.
-
----
-
-## Firebase & Firestore Setup
-
-**Firestore data layout**
-
-| Collection | Purpose |
-| :--- | :--- |
-| `users/{uid}` | Private user profile and preferences |
-| `users/{uid}/mediaStates` | Tracked statuses, ratings, reviews |
-| `users/{uid}/playlists` | Private/public collections |
-| `users/{uid}/snapshots` | Library snapshots |
-| `users/{uid}/discussions` and `titleComments` | Personal discussion/comment records |
-| `usernames/{handleKey}` | Unique handle registry for username sign-in |
-| `publicProfiles` | Public profile metadata and stats |
-| `publicCollections` | Published collections |
-| `publicReviews` | Published reviews |
-| `communityPosts` (+ `comments`) | Community discussion posts and replies |
-
-**App Check**: debug builds accept a debug token; release builds use the reCAPTCHA site key from `firebase_applet_config.xml`.
-
-**Firestore rules tests**: `firestore.test.js` uses Node's built-in test runner (`node --test`) with `@firebase/rules-unit-testing` against the Firestore emulator configured in `firebase.json` (`127.0.0.1:8085`). Install `@firebase/rules-unit-testing`, start the Firestore emulator, and run `node --test firestore.test.js`.
-
----
-
-## Build, Test & CI
-
-| Task | Command |
-| :--- | :--- |
-| Unit tests (JUnit + Robolectric) | `./gradlew :app:testDebugUnitTest` |
-| Debug APK | `./gradlew :app:assembleDebug` |
-| Release APK | `./gradlew :app:assembleRelease` |
-
-- `app/src/test/java/com/example/MonologDomainTest.kt` covers taxonomy counts, rating conversion, JSON round-trips, offline AI story ranking, Room metadata round-trips, API-key placeholder handling, search ranking, theme round-trips, and auth validation.
-- `app/src/test/java/com/example/AppUpdateHelperTest.kt` covers update version comparison and manifest parsing/validation.
-- `app/src/test/java/com/example/ExampleRobolectricTest.kt` covers Android resource/context checks.
-- **CI**: `.github/workflows/build-apk.yml` runs on pushes to `main` or manual dispatch, restores `.env` and the debug keystore from repository secrets, builds the debug APK, and uploads it as the `monolog-debug-apk` artifact.
-
----
-
-## Data Sources & Attribution
-
-- **Movie & TV metadata, artwork, trailers**: [TMDB](https://www.themoviedb.org/) — this product uses the TMDB API but is not endorsed or certified by TMDB.
-- **Anime metadata & rankings**: [AniList](https://anilist.co/) GraphQL API, with [Jikan](https://jikan.moe/) (MyAnimeList unofficial API) fallback.
-- **External critic scores**: [OMDb API](https://www.omdbapi.com/) (IMDb, Rotten Tomatoes, Metacritic).
-- **GIF search**: [GIPHY](https://giphy.com/).
-- **Media uploads**: [Cloudinary](https://cloudinary.com/) unsigned uploads.
-- **AI story discovery**: Google **Firebase AI Logic / Gemini**.
-
----
-
-## Security Notes
-
-- Third-party API keys injected into `BuildConfig` (such as `TMDB_API_KEY`, `OMDB_API_KEY`, `GIPHY_API_KEY`, and Cloudinary unsigned settings) are bundled inside the compiled APK, where a determined actor could inspect them via reverse engineering. Keep `.env` and Firebase config files untracked in Git and apply provider-side key restrictions for production releases.
-- In-app APK updates require the update APK to be signed with the exact same signing key as the installed build; mismatched signing keys make Android's package installer reject the update. Keystores, `.env`, and Firebase secrets stay untracked.
-- BYOK provider API keys are encrypted with Android Keystore AES/GCM and never leave the device except over HTTPS to the selected provider; they are excluded from Firestore sync and backup exports.
-- External media and trailer URLs are validated (HTTPS / safe URL checks) before opening or rendering.
-- Firestore security rules enforce per-user ownership and validated public/community writes.
+- **Automatic Update Checks**:
+  - Checks for newer releases on app launch and on resume.
+  - Manual **Check for Updates** inside **More → Account → App Updates**.
+  - Release notes and version/build details shown before downloading.
+- **Startup Update Popup**:
+  - Shows a Material 3 dialog when a newer version is available, with **Update Now** and **Later**.
+  - **Update Now** downloads the APK directly inside the app — no browser redirect as the primary flow.
+  - **Later** dismisses the popup without cancelling an in-progress download; progress stays visible in **More → Account → App Updates**.
+- **Live Download Progress**:
+  - Shows a `LinearProgressIndicator` with percentage and MB readout in both the popup and the **App Updates** card.
+  - Streams the download to a temporary file and swaps it into place atomically on completion.
+  - Error handling shows a clear message with **Retry Download** or re-check controls.
+- **Direct APK Installation**:
+  - **Install Update** opens Android's package installer directly from inside MONOLOG.
+  - Handles Android 8+ **Install unknown apps** permission by opening the system settings screen when needed.
+- **Update Notifications**:
+  - Optional low-friction progress, completion, ready-to-install, and error notifications.
+  - Posted when the app is backgrounded during a download or when the popup is dismissed with **Later**.
+  - Tapping the notification reopens MONOLOG and shows the install/update prompt.
+  - Supports **Reduce Motion** by avoiding indeterminate progress animations where applicable.
+- **Same-Key Updates**: Downloaded APKs install in place only when signed with the same signing key as the installed MONOLOG build.
 
 ---
 
