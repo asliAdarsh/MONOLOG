@@ -1,0 +1,1269 @@
+package com.example.ui.viewmodel
+
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.model.AddonPlatform
+import com.example.data.model.AiMatchResult
+import com.example.data.model.ArtistProfile
+import com.example.data.model.DiscussionComment
+import com.example.data.model.DiscussionSortMode
+import com.example.data.model.DiscussionThread
+import com.example.data.model.DuplicateStrategy
+import com.example.data.model.ExploreFilterState
+import com.example.data.model.ExploreSectionTab
+import com.example.data.model.ImportPreview
+import com.example.data.model.JsonImportPreview
+import com.example.data.model.LibrarySnapshot
+import com.example.data.model.MediaEntry
+import com.example.data.model.MediaType
+import com.example.data.model.PlaylistCollection
+import com.example.data.model.PlaylistSortMode
+import com.example.data.model.PostMediaType
+import com.example.data.model.ProfileFrameStyle
+import com.example.data.model.PublicReviewItem
+import com.example.data.model.PublicUserProfile
+import com.example.data.model.SortOrder
+import com.example.data.model.StatusFilter
+import com.example.data.model.StatusTag
+import com.example.data.model.UserMediaState
+import com.example.data.model.UserPreferences
+import com.example.data.model.ViewMode
+import com.example.data.remote.AiSearchRepository
+import com.example.data.remote.CatalogRepository
+import com.example.data.remote.GiphyClient
+import com.example.data.remote.GiphyGif
+import com.example.data.remote.MonologSyncRepository
+import com.example.data.remote.PortabilityService
+import com.example.data.remote.isSafeExternalMediaUrl
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+sealed interface AiSearchUiState {
+    data object Idle : AiSearchUiState
+    data object Loading : AiSearchUiState
+    data class Success(val results: List<AiMatchResult>) : AiSearchUiState
+    data class Error(val message: String) : AiSearchUiState
+}
+
+enum class MainTab(val label: String) {
+    EXPLORE("Explore"),
+    FOLDERS("Collection"),
+    AI_SEARCH("AI Search"),
+    DISCUSSION("Discussion"),
+    MORE("More"),
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MonologViewModel(
+    private val syncRepository: MonologSyncRepository,
+    private val catalogRepository: CatalogRepository,
+    private val aiRepository: AiSearchRepository,
+    private val portabilityService: PortabilityService,
+    val currentUserId: String,
+    private val giphyClient: GiphyClient = GiphyClient(),
+) : ViewModel() {
+
+    val isOmdbConfigured: Boolean
+        get() = catalogRepository.isOmdbConfigured()
+
+    val isGiphyConfigured: Boolean
+        get() = giphyClient.isConfigured()
+
+    val preferences: StateFlow<UserPreferences> = syncRepository.observePreferences()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UserPreferences())
+
+    val cachedMedia: StateFlow<List<MediaEntry>> = catalogRepository.observeCachedMedia()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val mediaById: StateFlow<Map<String, MediaEntry>> = cachedMedia
+        .map { list -> list.associateBy { it.id } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
+
+    val cachedArtists: StateFlow<List<ArtistProfile>> = catalogRepository.observeCachedArtists()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val artistById: StateFlow<Map<String, ArtistProfile>> = cachedArtists
+        .map { list -> list.associateBy { it.id } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
+
+    val mediaStates: StateFlow<Map<String, UserMediaState>> = syncRepository.observeMediaStates()
+        .map { list -> list.associateBy { it.mediaId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
+
+    val playlists: StateFlow<List<PlaylistCollection>> = syncRepository.observePlaylists()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    private val localDiscussions: StateFlow<List<DiscussionThread>> = syncRepository.observeDiscussions()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    private val remoteCommunityPosts: StateFlow<List<DiscussionThread>> = syncRepository.observeCommunityPosts()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    private val _upvotedPostIds = MutableStateFlow<Set<String>>(emptySet())
+    private val _likedCommentIds = MutableStateFlow<Set<String>>(emptySet())
+
+    val discussions: StateFlow<List<DiscussionThread>> = combine(
+        remoteCommunityPosts,
+        localDiscussions,
+        _upvotedPostIds,
+        preferences,
+    ) { remote, local, upvoted, prefs ->
+        val base = if (prefs.offlineModeEnabled) {
+            local
+        } else {
+            val remoteIds = remote.map { it.id }.toSet()
+            val localExtras = local.filter { it.id !in remoteIds }
+            (remote + localExtras).sortedByDescending { it.createdAtEpochMs }
+        }
+        base.map { thread ->
+            val isUp = thread.id in upvoted || thread.upvotedByUser
+            thread.copy(upvotedByUser = isUp)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val comments: StateFlow<List<DiscussionComment>> = syncRepository.observeComments()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val publicProfiles: StateFlow<List<PublicUserProfile>> = syncRepository.observePublicProfiles()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val publicCollections: StateFlow<List<PlaylistCollection>> = syncRepository.observePublicCollections()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val publicReviews: StateFlow<List<PublicReviewItem>> = syncRepository.observePublicReviews()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val snapshots: StateFlow<List<LibrarySnapshot>> = syncRepository.observeSnapshots()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val pendingSyncCount: StateFlow<Int> = syncRepository.observePendingSyncCount()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0)
+
+    private val _selectedTab = MutableStateFlow(MainTab.EXPLORE)
+    val selectedTab: StateFlow<MainTab> = _selectedTab.asStateFlow()
+
+    private val _exploreSectionTab = MutableStateFlow(ExploreSectionTab.FILMS)
+    val exploreSectionTab: StateFlow<ExploreSectionTab> = _exploreSectionTab.asStateFlow()
+
+    private val _showBannerCarousel = MutableStateFlow(false)
+    val showBannerCarousel: StateFlow<Boolean> = _showBannerCarousel.asStateFlow()
+
+    private val _reviewsSearchQuery = MutableStateFlow("")
+    val reviewsSearchQuery: StateFlow<String> = _reviewsSearchQuery.asStateFlow()
+
+    private val _exploreFilter = MutableStateFlow(ExploreFilterState())
+    val exploreFilter: StateFlow<ExploreFilterState> = _exploreFilter.asStateFlow()
+
+    private val _rawExploreFeed = MutableStateFlow<List<MediaEntry>>(emptyList())
+    private val _explorePage = MutableStateFlow(1)
+
+    private val _isExploreLoading = MutableStateFlow(true)
+    val isExploreLoading: StateFlow<Boolean> = _isExploreLoading.asStateFlow()
+
+    private val _isExploreLoadingMore = MutableStateFlow(false)
+    val isExploreLoadingMore: StateFlow<Boolean> = _isExploreLoadingMore.asStateFlow()
+
+    private val _canLoadMoreExplore = MutableStateFlow(true)
+    val canLoadMoreExplore: StateFlow<Boolean> = _canLoadMoreExplore.asStateFlow()
+
+    private val _exploreNotice = MutableStateFlow<String?>(null)
+    val exploreNotice: StateFlow<String?> = _exploreNotice.asStateFlow()
+
+    private val _aiFilter = MutableStateFlow(ExploreFilterState())
+    val aiFilter: StateFlow<ExploreFilterState> = _aiFilter.asStateFlow()
+
+    private val _aiQuery = MutableStateFlow("")
+    val aiQuery: StateFlow<String> = _aiQuery.asStateFlow()
+
+    private val _aiSearchState = MutableStateFlow<AiSearchUiState>(AiSearchUiState.Idle)
+    val aiSearchState: StateFlow<AiSearchUiState> = _aiSearchState.asStateFlow()
+
+    private val _discussionQuery = MutableStateFlow("")
+    val discussionQuery: StateFlow<String> = _discussionQuery.asStateFlow()
+
+    private val _discussionMediaType = MutableStateFlow<MediaType?>(null)
+    val discussionMediaType: StateFlow<MediaType?> = _discussionMediaType.asStateFlow()
+
+    private val _discussionSort = MutableStateFlow(DiscussionSortMode.LATEST)
+    val discussionSort: StateFlow<DiscussionSortMode> = _discussionSort.asStateFlow()
+
+    private val _discussionPickerResults = MutableStateFlow<List<MediaEntry>>(emptyList())
+    val discussionPickerResults: StateFlow<List<MediaEntry>> = _discussionPickerResults.asStateFlow()
+
+    private val _selectedMediaId = MutableStateFlow<String?>(null)
+    val selectedMediaId: StateFlow<String?> = _selectedMediaId.asStateFlow()
+
+    private val _selectedArtistId = MutableStateFlow<String?>(null)
+    val selectedArtistId: StateFlow<String?> = _selectedArtistId.asStateFlow()
+
+    private val _selectedDiscussionId = MutableStateFlow<String?>(null)
+    val selectedDiscussionId: StateFlow<String?> = _selectedDiscussionId.asStateFlow()
+
+    private val _selectedPublicProfileId = MutableStateFlow<String?>(null)
+    val selectedPublicProfileId: StateFlow<String?> = _selectedPublicProfileId.asStateFlow()
+
+    private val _selectedPublicCollection = MutableStateFlow<PlaylistCollection?>(null)
+    val selectedPublicCollection: StateFlow<PlaylistCollection?> = _selectedPublicCollection.asStateFlow()
+
+    private val _giphySearchResults = MutableStateFlow<List<GiphyGif>>(emptyList())
+    val giphySearchResults: StateFlow<List<GiphyGif>> = _giphySearchResults.asStateFlow()
+
+    private val _isSearchingGiphy = MutableStateFlow(false)
+    val isSearchingGiphy: StateFlow<Boolean> = _isSearchingGiphy.asStateFlow()
+
+    val activeDiscussionComments: StateFlow<List<DiscussionComment>> = _selectedDiscussionId
+        .flatMapLatest { postId ->
+            if (postId.isNullOrBlank()) flowOf(emptyList())
+            else combine(
+                syncRepository.observeCommunityComments(postId),
+                comments,
+                _likedCommentIds,
+                preferences,
+            ) { remote, localAll, liked, prefs ->
+                val localForPost = localAll.filter { it.discussionId == postId }
+                val base = if (prefs.offlineModeEnabled) {
+                    localForPost
+                } else {
+                    val remoteIds = remote.map { it.id }.toSet()
+                    (remote + localForPost.filter { it.id !in remoteIds })
+                        .sortedBy { it.createdAtEpochMs }
+                }
+                base.map { c -> c.copy(likedByUser = c.id in liked || c.likedByUser) }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    private val _statusBanner = MutableStateFlow<String?>(null)
+    val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
+
+    private val _importPreview = MutableStateFlow<ImportPreview?>(null)
+    val importPreview: StateFlow<ImportPreview?> = _importPreview.asStateFlow()
+
+    private val _jsonImportPreview = MutableStateFlow<JsonImportPreview?>(null)
+    val jsonImportPreview: StateFlow<JsonImportPreview?> = _jsonImportPreview.asStateFlow()
+
+    private val _isSyncing = MutableStateFlow(false)
+    val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
+
+    private var exploreJob: Job? = null
+    private var discussionSearchJob: Job? = null
+    private var aiSearchJob: Job? = null
+    private var giphyJob: Job? = null
+
+    val filteredCatalog: StateFlow<List<MediaEntry>> = combine(
+        _rawExploreFeed,
+        mediaById,
+        _exploreFilter,
+        mediaStates,
+        preferences,
+    ) { feed, cachedMap, filter, states, prefs ->
+        val hydratedFeed = feed.map { cachedMap[it.id] ?: it }
+        val isLiveFeed = hydratedFeed.isNotEmpty() || !prefs.offlineModeEnabled
+        val base = if (isLiveFeed) {
+            hydratedFeed
+        } else {
+            cachedMap.values.toList()
+        }
+        applyClientFilters(
+            source = base,
+            filter = filter,
+            states = states,
+            defaultSort = prefs.defaultSort,
+            applyQueryFilter = !isLiveFeed,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    init {
+        viewModelScope.launch {
+            syncRepository.ensureSeeded()
+        }
+        syncRepository.observeRemoteMediaStates()
+            .onEach { res ->
+                res.onSuccess { remote ->
+                    if (!preferences.value.offlineModeEnabled) {
+                        syncRepository.applyRemoteMediaStates(remote)
+                        catalogRepository.hydrateMissingIds(remote.map { it.mediaId }, offlineMode = false)
+                    }
+                }
+            }
+            .launchIn(viewModelScope)
+
+        syncRepository.observeRemotePlaylists()
+            .onEach { res ->
+                res.onSuccess { remote ->
+                    if (!preferences.value.offlineModeEnabled) {
+                        syncRepository.applyRemotePlaylists(remote)
+                        catalogRepository.hydrateMissingIds(remote.flatMap { it.mediaIds }, offlineMode = false)
+                    }
+                }
+            }
+            .launchIn(viewModelScope)
+
+        refreshExploreFeed(debounce = false)
+    }
+
+    fun selectTab(tab: MainTab) {
+        _selectedTab.value = tab
+    }
+
+    fun selectExploreSectionTab(tab: ExploreSectionTab) {
+        _exploreSectionTab.value = tab
+    }
+
+    fun toggleBannerCarousel() {
+        _showBannerCarousel.value = !_showBannerCarousel.value
+    }
+
+    fun setReviewsSearchQuery(query: String) {
+        _reviewsSearchQuery.value = query
+    }
+
+    fun openPublicProfile(userId: String?) {
+        _selectedPublicProfileId.value = userId
+    }
+
+    fun openPublicCollection(collection: PlaylistCollection?) {
+        _selectedPublicCollection.value = collection
+        if (collection != null && !preferences.value.offlineModeEnabled) {
+            viewModelScope.launch {
+                catalogRepository.hydrateMissingIds(collection.mediaIds.take(24), offlineMode = false)
+            }
+        }
+    }
+
+    fun openMediaDetail(mediaId: String?) {
+        _selectedMediaId.value = mediaId
+        if (mediaId != null) {
+            viewModelScope.launch {
+                catalogRepository.ensureMediaHydrated(mediaId, preferences.value.offlineModeEnabled)
+            }
+        }
+    }
+
+    fun openArtistProfile(artistId: String?) {
+        _selectedArtistId.value = artistId
+        if (artistId != null) {
+            viewModelScope.launch {
+                catalogRepository.ensureArtistHydrated(artistId, preferences.value.offlineModeEnabled)
+            }
+        }
+    }
+
+    fun openDiscussionThread(discussionId: String?) {
+        _selectedDiscussionId.value = discussionId
+    }
+
+    fun dismissBanner() {
+        _statusBanner.value = null
+    }
+
+    fun searchGifs(query: String) {
+        giphyJob?.cancel()
+        giphyJob = viewModelScope.launch {
+            delay(300L)
+            _isSearchingGiphy.value = true
+            giphyClient.searchGifs(query).fold(
+                onSuccess = { _giphySearchResults.value = it },
+                onFailure = { _giphySearchResults.value = emptyList() },
+            )
+            _isSearchingGiphy.value = false
+        }
+    }
+
+    fun clearGiphyResults() {
+        _giphySearchResults.value = emptyList()
+    }
+
+    fun updateExploreFilter(transform: (ExploreFilterState) -> ExploreFilterState) {
+        val prev = _exploreFilter.value
+        val next = transform(prev)
+        _exploreFilter.value = next
+        val queryChanged = prev.query != next.query
+        val serverFilterChanged = prev.selectedMediaType != next.selectedMediaType ||
+            prev.selectedPlatform != next.selectedPlatform ||
+            prev.selectedGenre != next.selectedGenre ||
+            prev.selectedLanguage != next.selectedLanguage ||
+            prev.minRating != next.minRating ||
+            prev.yearFrom != next.yearFrom ||
+            prev.yearTo != next.yearTo ||
+            prev.sortOrder != next.sortOrder ||
+            queryChanged
+        if (serverFilterChanged) {
+            refreshExploreFeed(debounce = queryChanged)
+        }
+    }
+
+    fun resetExploreFilters() {
+        _exploreFilter.value = ExploreFilterState()
+        refreshExploreFeed(debounce = false)
+    }
+
+    fun refreshExploreFeed(debounce: Boolean = false) {
+        exploreJob?.cancel()
+        exploreJob = viewModelScope.launch {
+            if (debounce) delay(350L)
+            _isExploreLoading.value = true
+            _explorePage.value = 1
+            val prefs = preferences.value
+            val filter = _exploreFilter.value
+            val result = catalogRepository.loadCatalogPage(
+                filter = filter,
+                page = 1,
+                defaultSort = prefs.defaultSort,
+                offlineMode = prefs.offlineModeEnabled,
+            )
+            _rawExploreFeed.value = result.entries
+            _exploreNotice.value = result.warningMessage
+            _canLoadMoreExplore.value = !prefs.offlineModeEnabled && result.entries.isNotEmpty()
+            _isExploreLoading.value = false
+        }
+    }
+
+    fun loadNextExplorePage() {
+        if (_isExploreLoading.value || _isExploreLoadingMore.value || !_canLoadMoreExplore.value) return
+        if (preferences.value.offlineModeEnabled) return
+        viewModelScope.launch {
+            _isExploreLoadingMore.value = true
+            val nextPage = _explorePage.value + 1
+            val prefs = preferences.value
+            val result = catalogRepository.loadCatalogPage(
+                filter = _exploreFilter.value,
+                page = nextPage,
+                defaultSort = prefs.defaultSort,
+                offlineMode = false,
+            )
+            if (result.entries.isEmpty()) {
+                _canLoadMoreExplore.value = false
+            } else {
+                val combined = (_rawExploreFeed.value + result.entries).distinctBy { it.id }
+                _rawExploreFeed.value = combined
+                _explorePage.value = nextPage
+            }
+            _isExploreLoadingMore.value = false
+        }
+    }
+
+    fun updateAiFilter(transform: (ExploreFilterState) -> ExploreFilterState) {
+        _aiFilter.value = transform(_aiFilter.value)
+    }
+
+    fun resetAiFilters() {
+        _aiFilter.value = ExploreFilterState()
+    }
+
+    fun setAiQuery(query: String) {
+        _aiQuery.value = query
+    }
+
+    fun runAiStorySearch(customQuery: String? = null) {
+        val query = (customQuery ?: _aiQuery.value).trim()
+        if (customQuery != null) _aiQuery.value = customQuery
+        if (query.isBlank()) {
+            _aiSearchState.value = AiSearchUiState.Idle
+            return
+        }
+        aiSearchJob?.cancel()
+        aiSearchJob = viewModelScope.launch {
+            _aiSearchState.value = AiSearchUiState.Loading
+            val prefs = preferences.value
+            val states = mediaStates.value
+            val filter = _aiFilter.value
+
+            if (prefs.offlineModeEnabled) {
+                val eligibleCached = applyClientFilters(
+                    source = cachedMedia.value,
+                    filter = filter.copy(query = ""),
+                    states = states,
+                    defaultSort = prefs.defaultSort,
+                ).filter { entry ->
+                    prefs.aiIncludePlanToWatch || states[entry.id]?.statusTag != StatusTag.PLAN_TO_WATCH
+                }
+                val offlineResults = aiRepository.offlineMatch(query, eligibleCached, prefs.aiMatchThreshold)
+                _aiSearchState.value = AiSearchUiState.Success(offlineResults)
+                return@launch
+            }
+
+            val identifiedResult = aiRepository.identifyMatchingStories(
+                query = query,
+                filter = filter,
+                minThreshold = prefs.aiMatchThreshold,
+            )
+            val suggestions = identifiedResult.getOrElse { error ->
+                _aiSearchState.value = AiSearchUiState.Error(
+                    error.localizedMessage ?: "AI story search failed.",
+                )
+                return@launch
+            }
+
+            if (suggestions.isEmpty()) {
+                _aiSearchState.value = AiSearchUiState.Success(emptyList())
+                return@launch
+            }
+
+            val resolutionBatch = catalogRepository.resolveAiSuggestions(suggestions)
+
+            // If user filtered by a specific streaming platform, hydrate matched entries so real watch providers populate.
+            if (filter.selectedPlatform != null && resolutionBatch.matches.isNotEmpty()) {
+                coroutineScope {
+                    resolutionBatch.matches.map { resolved ->
+                        async {
+                            catalogRepository.ensureMediaHydrated(resolved.entry.id, offlineMode = false)
+                        }
+                    }.awaitAll()
+                }
+            }
+
+            val latestById = mediaById.value
+            val filterForResolved = filter.copy(query = "")
+
+            val liveMatched = resolutionBatch.matches.mapNotNull { (suggestion, baseEntry) ->
+                val entry = latestById[baseEntry.id] ?: baseEntry
+                val state = states[entry.id]
+                val passesPlanToWatch = prefs.aiIncludePlanToWatch || state?.statusTag != StatusTag.PLAN_TO_WATCH
+                val passesFilters = applyClientFilters(
+                    source = listOf(entry),
+                    filter = filterForResolved,
+                    states = states,
+                    defaultSort = SortOrder.DEFAULT,
+                ).isNotEmpty()
+                if (passesPlanToWatch && passesFilters) {
+                    AiMatchResult(
+                        entry = entry,
+                        relevancePercent = suggestion.relevancePercent,
+                        explanation = suggestion.explanation,
+                        fromOfflineFallback = false,
+                    )
+                } else {
+                    null
+                }
+            }
+
+            if (liveMatched.isEmpty() && resolutionBatch.tmdbKeyMissing && suggestions.any { it.mediaType != MediaType.ANIME }) {
+                val topTitles = suggestions.take(3).joinToString(", ") { it.title }
+                _aiSearchState.value = AiSearchUiState.Error(
+                    "Gemini matched $topTitles, but TMDB_API_KEY is missing in AI Studio Secrets to fetch Movie & TV metadata and original posters.",
+                )
+                return@launch
+            }
+
+            // Fallback to cached entries matching Gemini's suggested titles if live network lookup failed for all items.
+            val finalResults = if (liveMatched.isEmpty()) {
+                val cachedList = cachedMedia.value
+                suggestions.mapNotNull { suggestion ->
+                    val normTarget = suggestion.title.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
+                    val hit = cachedList.firstOrNull { entry ->
+                        entry.mediaType == suggestion.mediaType &&
+                            entry.title.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim() == normTarget
+                    } ?: return@mapNotNull null
+                    val passesPlanToWatch = prefs.aiIncludePlanToWatch || states[hit.id]?.statusTag != StatusTag.PLAN_TO_WATCH
+                    val passesFilters = applyClientFilters(listOf(hit), filterForResolved, states, SortOrder.DEFAULT).isNotEmpty()
+                    if (passesPlanToWatch && passesFilters) {
+                        AiMatchResult(
+                            entry = hit,
+                            relevancePercent = suggestion.relevancePercent,
+                            explanation = suggestion.explanation,
+                            fromOfflineFallback = false,
+                        )
+                    } else {
+                        null
+                    }
+                }
+            } else {
+                liveMatched
+            }
+
+            _aiSearchState.value = AiSearchUiState.Success(
+                finalResults.sortedByDescending { it.relevancePercent },
+            )
+        }
+    }
+
+    fun searchTitlesForDiscussionPicker(query: String) {
+        discussionSearchJob?.cancel()
+        discussionSearchJob = viewModelScope.launch {
+            delay(300L)
+            val results = catalogRepository.searchAcrossAllSources(
+                query = query,
+                offlineMode = preferences.value.offlineModeEnabled,
+            )
+            _discussionPickerResults.value = results.take(20)
+        }
+    }
+
+    // Strict 1-to-1 Status Tag Assignment
+    fun setMediaStatus(mediaId: String, statusTag: StatusTag?) {
+        val current = mediaStates.value[mediaId] ?: UserMediaState(mediaId = mediaId)
+        val next = current.copy(statusTag = statusTag)
+        viewModelScope.launch {
+            syncRepository.upsertMediaState(next, preferences.value.offlineModeEnabled)
+        }
+    }
+
+    fun setMediaRatingAndReview(mediaId: String, rating: Int?, reviewText: String) {
+        val current = mediaStates.value[mediaId] ?: UserMediaState(mediaId = mediaId)
+        val cleanReview = reviewText.trim()
+        val next = current.copy(
+            rating = rating?.coerceIn(1, 10),
+            reviewText = cleanReview,
+        )
+        viewModelScope.launch {
+            val prefs = preferences.value
+            syncRepository.upsertMediaState(next, prefs.offlineModeEnabled)
+            if (!prefs.offlineModeEnabled) {
+                val entry = mediaById.value[mediaId]
+                if (entry != null) {
+                    if (cleanReview.isNotBlank()) {
+                        syncRepository.pushPublicReview(entry, next, prefs)
+                    } else {
+                        syncRepository.deletePublicReview(mediaId)
+                    }
+                }
+                pushCurrentPublicProfile(prefs)
+            }
+            _statusBanner.value = "Review saved"
+        }
+    }
+
+    fun deleteMediaReview(mediaId: String) {
+        val current = mediaStates.value[mediaId] ?: return
+        val next = current.copy(rating = null, reviewText = "")
+        viewModelScope.launch {
+            val prefs = preferences.value
+            syncRepository.upsertMediaState(next, prefs.offlineModeEnabled)
+            if (!prefs.offlineModeEnabled) {
+                syncRepository.deletePublicReview(mediaId)
+                pushCurrentPublicProfile(prefs)
+            }
+            _statusBanner.value = "Review deleted"
+        }
+    }
+
+    // Many-to-Many Collections
+    fun createPlaylist(
+        name: String,
+        initialMediaId: String? = null,
+        isPublic: Boolean = false,
+        description: String = "",
+    ) {
+        val clean = name.trim()
+        if (clean.isBlank()) return
+        val prefs = preferences.value
+        val pl = PlaylistCollection(
+            id = "pl_${UUID.randomUUID().toString().take(8)}",
+            name = clean,
+            sortMode = PlaylistSortMode.CUSTOM,
+            mediaIds = listOfNotNull(initialMediaId),
+            isPublic = isPublic,
+            description = description.trim().take(300),
+            ownerId = currentUserId,
+            ownerName = prefs.displayName,
+            ownerHandle = prefs.handle,
+        )
+        viewModelScope.launch {
+            syncRepository.upsertPlaylist(pl, prefs.offlineModeEnabled)
+            if (isPublic && !prefs.offlineModeEnabled) {
+                syncCollectionToPublic(pl, prefs)
+                pushCurrentPublicProfile(prefs)
+            }
+            _statusBanner.value = if (isPublic) "Published collection \"$clean\"" else "Created collection \"$clean\""
+        }
+    }
+
+    fun updatePlaylistDetails(
+        playlist: PlaylistCollection,
+        newName: String,
+        description: String,
+        isPublic: Boolean,
+    ) {
+        val clean = newName.trim().ifBlank { playlist.name }
+        val updated = playlist.copy(
+            name = clean,
+            description = description.trim().take(300),
+            isPublic = isPublic,
+        )
+        viewModelScope.launch {
+            val prefs = preferences.value
+            syncRepository.upsertPlaylist(updated, prefs.offlineModeEnabled)
+            if (!prefs.offlineModeEnabled) {
+                if (isPublic) {
+                    syncCollectionToPublic(updated, prefs)
+                } else {
+                    syncRepository.deletePublicCollection(updated.id)
+                }
+                pushCurrentPublicProfile(prefs)
+            }
+            _statusBanner.value = if (isPublic) "Collection is now public" else "Collection set to private"
+        }
+    }
+
+    fun togglePlaylistVisibility(playlist: PlaylistCollection, isPublic: Boolean) {
+        updatePlaylistDetails(playlist, playlist.name, playlist.description, isPublic)
+    }
+
+    fun renamePlaylist(playlist: PlaylistCollection, newName: String) {
+        val clean = newName.trim()
+        if (clean.isBlank()) return
+        updatePlaylistDetails(playlist, clean, playlist.description, playlist.isPublic)
+    }
+
+    fun deletePlaylist(playlistId: String) {
+        viewModelScope.launch {
+            val prefs = preferences.value
+            syncRepository.deletePlaylist(playlistId, prefs.offlineModeEnabled)
+            if (!prefs.offlineModeEnabled) {
+                pushCurrentPublicProfile(prefs)
+            }
+            _statusBanner.value = "Collection deleted"
+        }
+    }
+
+    fun toggleMediaInPlaylist(playlist: PlaylistCollection, mediaId: String) {
+        val nextIds = if (mediaId in playlist.mediaIds) {
+            playlist.mediaIds.filterNot { it == mediaId }
+        } else {
+            playlist.mediaIds + mediaId
+        }
+        val updated = playlist.copy(mediaIds = nextIds)
+        viewModelScope.launch {
+            val prefs = preferences.value
+            syncRepository.upsertPlaylist(updated, prefs.offlineModeEnabled)
+            if (updated.isPublic && !prefs.offlineModeEnabled) {
+                syncCollectionToPublic(updated, prefs)
+            }
+        }
+    }
+
+    fun updatePlaylistSortMode(playlist: PlaylistCollection, sortMode: PlaylistSortMode) {
+        val updated = playlist.copy(sortMode = sortMode)
+        viewModelScope.launch {
+            val prefs = preferences.value
+            syncRepository.upsertPlaylist(updated, prefs.offlineModeEnabled)
+            if (updated.isPublic && !prefs.offlineModeEnabled) {
+                syncCollectionToPublic(updated, prefs)
+            }
+        }
+    }
+
+    fun movePlaylistItem(playlist: PlaylistCollection, fromIndex: Int, toIndex: Int) {
+        val mutable = playlist.mediaIds.toMutableList()
+        if (fromIndex !in mutable.indices || toIndex !in mutable.indices || fromIndex == toIndex) return
+        val item = mutable.removeAt(fromIndex)
+        mutable.add(toIndex, item)
+        val updated = playlist.copy(sortMode = PlaylistSortMode.CUSTOM, mediaIds = mutable)
+        viewModelScope.launch {
+            val prefs = preferences.value
+            syncRepository.upsertPlaylist(updated, prefs.offlineModeEnabled)
+            if (updated.isPublic && !prefs.offlineModeEnabled) {
+                syncCollectionToPublic(updated, prefs)
+            }
+        }
+    }
+
+    private suspend fun syncCollectionToPublic(playlist: PlaylistCollection, prefs: UserPreferences) {
+        val lookup = mediaById.value
+        val posterUrls = playlist.mediaIds.mapNotNull { id ->
+            lookup[id]?.posterUrl?.takeIf { it.startsWith("https://") }
+        }.distinct().take(4)
+        syncRepository.pushPublicCollection(playlist, prefs, posterUrls)
+    }
+
+    private suspend fun pushCurrentPublicProfile(prefs: UserPreferences) {
+        val publicCount = playlists.value.count { it.isPublic }
+        val reviewCount = mediaStates.value.values.count { it.reviewText.isNotBlank() }
+        syncRepository.pushPublicProfile(prefs, publicCount, reviewCount)
+    }
+
+    // Discussions & Comments (Reddit-style Community Posts)
+    fun setDiscussionQuery(q: String) {
+        _discussionQuery.value = q
+    }
+
+    fun setDiscussionMediaType(type: MediaType?) {
+        _discussionMediaType.value = type
+    }
+
+    fun setDiscussionSort(sort: DiscussionSortMode) {
+        _discussionSort.value = sort
+    }
+
+    fun createDiscussion(
+        mediaId: String,
+        title: String,
+        body: String,
+        hasSpoiler: Boolean,
+        mediaAttachmentType: PostMediaType = PostMediaType.NONE,
+        mediaAttachmentUrl: String = "",
+    ) {
+        val entry = mediaById.value[mediaId]
+            ?: _discussionPickerResults.value.firstOrNull { it.id == mediaId }
+            ?: return
+        val cleanTitle = title.trim()
+        val cleanBody = body.trim().ifBlank {
+            if (mediaAttachmentType != PostMediaType.NONE) "Shared ${mediaAttachmentType.label.lowercase()} for ${entry.title}." else ""
+        }
+        if (cleanTitle.isBlank() || cleanBody.isBlank()) return
+        val prefs = preferences.value
+        val cleanUrl = mediaAttachmentUrl.trim()
+        val thread = DiscussionThread(
+            id = "disc_${UUID.randomUUID().toString().take(8)}",
+            mediaId = entry.id,
+            mediaTitle = entry.title,
+            mediaType = entry.mediaType,
+            title = cleanTitle,
+            body = cleanBody,
+            authorId = currentUserId,
+            authorName = prefs.displayName,
+            authorHandle = prefs.handle,
+            authorAvatar = prefs.avatarDataOrUrl,
+            mediaAttachmentType = if (cleanUrl.isNotBlank()) mediaAttachmentType else PostMediaType.NONE,
+            mediaAttachmentUrl = cleanUrl,
+            hasSpoiler = hasSpoiler,
+            upvoteCount = 1,
+            upvotedByUser = true,
+            replyCount = 0,
+            createdAtEpochMs = System.currentTimeMillis(),
+            isSeeded = false,
+        )
+        _upvotedPostIds.value = _upvotedPostIds.value + thread.id
+        viewModelScope.launch {
+            syncRepository.addDiscussion(thread, prefs.offlineModeEnabled)
+            if (!prefs.offlineModeEnabled) {
+                syncRepository.publishCommunityPost(thread).onFailure { err ->
+                    _statusBanner.value = "Saved locally; community post sync failed: ${err.localizedMessage}"
+                    return@launch
+                }
+            }
+            _statusBanner.value = "Post published"
+        }
+    }
+
+    fun deleteDiscussionPost(postId: String) {
+        viewModelScope.launch {
+            if (!preferences.value.offlineModeEnabled) {
+                syncRepository.deleteCommunityPost(postId)
+            }
+            if (_selectedDiscussionId.value == postId) {
+                _selectedDiscussionId.value = null
+            }
+            _statusBanner.value = "Post removed"
+        }
+    }
+
+    fun toggleDiscussionUpvote(thread: DiscussionThread) {
+        val currentlyUp = thread.id in _upvotedPostIds.value || thread.upvotedByUser
+        val nextUp = !currentlyUp
+        _upvotedPostIds.value = if (nextUp) {
+            _upvotedPostIds.value + thread.id
+        } else {
+            _upvotedPostIds.value - thread.id
+        }
+        viewModelScope.launch {
+            val prefs = preferences.value
+            if (!prefs.offlineModeEnabled && !thread.isSeeded) {
+                syncRepository.updateCommunityPostUpvote(thread.id, if (nextUp) 1L else -1L)
+            } else {
+                syncRepository.toggleDiscussionUpvote(thread, prefs.offlineModeEnabled)
+            }
+        }
+    }
+
+    fun addComment(
+        mediaId: String,
+        discussionId: String?,
+        parentCommentId: String?,
+        body: String,
+        hasSpoiler: Boolean,
+        gifUrl: String = "",
+    ) {
+        val clean = body.trim()
+        val cleanGif = gifUrl.trim()
+        if (clean.isBlank() && cleanGif.isBlank()) return
+        val prefs = preferences.value
+        val comment = DiscussionComment(
+            id = "cmt_${UUID.randomUUID().toString().take(8)}",
+            discussionId = discussionId,
+            mediaId = mediaId,
+            parentCommentId = parentCommentId,
+            authorId = currentUserId,
+            authorName = prefs.displayName,
+            authorHandle = prefs.handle,
+            authorAvatar = prefs.avatarDataOrUrl,
+            body = clean,
+            gifUrl = cleanGif,
+            hasSpoiler = hasSpoiler,
+            likeCount = 0,
+            likedByUser = false,
+            createdAtEpochMs = System.currentTimeMillis(),
+        )
+        viewModelScope.launch {
+            if (discussionId != null && !prefs.offlineModeEnabled) {
+                val res = syncRepository.publishCommunityComment(discussionId, comment)
+                if (res.isFailure) {
+                    syncRepository.addComment(comment, prefs.offlineModeEnabled)
+                }
+            } else {
+                syncRepository.addComment(comment, prefs.offlineModeEnabled)
+            }
+        }
+    }
+
+    fun toggleCommentLike(comment: DiscussionComment) {
+        val currentlyLiked = comment.id in _likedCommentIds.value || comment.likedByUser
+        val nextLiked = !currentlyLiked
+        _likedCommentIds.value = if (nextLiked) {
+            _likedCommentIds.value + comment.id
+        } else {
+            _likedCommentIds.value - comment.id
+        }
+        viewModelScope.launch {
+            val prefs = preferences.value
+            val postId = comment.discussionId
+            if (!prefs.offlineModeEnabled && postId != null) {
+                syncRepository.updateCommunityCommentLike(postId, comment.id, if (nextLiked) 1L else -1L)
+            } else {
+                syncRepository.toggleCommentLike(comment, prefs.offlineModeEnabled)
+            }
+        }
+    }
+
+    // Profile Look & Preferences
+    fun updateProfileLook(
+        displayName: String,
+        handleInput: String,
+        bio: String,
+        favoriteMedium: String,
+        avatarDataOrUrl: String,
+        bannerDataOrUrl: String,
+        frameStyle: ProfileFrameStyle,
+        onResult: (Result<Unit>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val prev = preferences.value
+            val cleanName = displayName.trim().take(50).ifBlank { prev.displayName }
+            val safeAvatar = if (avatarDataOrUrl.isBlank() || isSafeExternalMediaUrl(avatarDataOrUrl)) avatarDataOrUrl else prev.avatarDataOrUrl
+            val safeBanner = if (bannerDataOrUrl.isBlank() || bannerDataOrUrl.startsWith("preset:") || isSafeExternalMediaUrl(bannerDataOrUrl)) bannerDataOrUrl else prev.bannerDataOrUrl
+            var finalHandle = prev.handle
+            val email = Firebase.auth.currentUser?.email.orEmpty()
+            val cleanInput = handleInput.trim()
+            if (cleanInput.isNotBlank() && !cleanInput.equals(prev.handle, ignoreCase = true) && !cleanInput.equals(prev.handle.removePrefix("@"), ignoreCase = true)) {
+                if (!prev.offlineModeEnabled && email.isNotBlank()) {
+                    val claimRes = syncRepository.claimUsernameHandle(cleanInput, email, prev.handle)
+                    if (claimRes.isFailure) {
+                        val err = claimRes.exceptionOrNull() ?: IllegalStateException("Could not claim username.")
+                        _statusBanner.value = err.localizedMessage ?: "Username is unavailable."
+                        onResult(Result.failure(err))
+                        return@launch
+                    }
+                    finalHandle = claimRes.getOrThrow()
+                } else {
+                    finalHandle = "@${cleanInput.removePrefix("@").lowercase().replace(Regex("[^a-z0-9._-]"), "").take(32)}"
+                }
+            }
+            val next = prev.copy(
+                displayName = cleanName,
+                handle = finalHandle,
+                bio = bio.trim().take(240),
+                favoriteMedium = favoriteMedium,
+                avatarDataOrUrl = safeAvatar,
+                bannerDataOrUrl = safeBanner,
+                profileFrameStyle = frameStyle,
+            )
+            syncRepository.savePreferences(next)
+            if (!next.offlineModeEnabled) {
+                pushCurrentPublicProfile(next)
+            }
+            _statusBanner.value = "Profile look updated"
+            onResult(Result.success(Unit))
+        }
+    }
+
+    fun updatePreferences(transform: (UserPreferences) -> UserPreferences) {
+        val prev = preferences.value
+        val next = transform(prev)
+        viewModelScope.launch {
+            syncRepository.savePreferences(next)
+            if (!next.offlineModeEnabled && (
+                    prev.displayName != next.displayName ||
+                        prev.bio != next.bio ||
+                        prev.favoriteMedium != next.favoriteMedium ||
+                        prev.avatarDataOrUrl != next.avatarDataOrUrl ||
+                        prev.bannerDataOrUrl != next.bannerDataOrUrl ||
+                        prev.profileFrameStyle != next.profileFrameStyle
+                    )
+            ) {
+                pushCurrentPublicProfile(next)
+            }
+            if (prev.offlineModeEnabled && !next.offlineModeEnabled) {
+                refreshExploreFeed(debounce = false)
+            }
+        }
+    }
+
+    fun triggerManualSync() {
+        if (preferences.value.offlineModeEnabled) {
+            _statusBanner.value = "Disable Offline Mode to sync with Firestore."
+            return
+        }
+        viewModelScope.launch {
+            _isSyncing.value = true
+            val res = syncRepository.syncPendingNow()
+            _isSyncing.value = false
+            res.fold(
+                onSuccess = { count ->
+                    _statusBanner.value = if (count == 0) "Cloud library is up to date" else "Synced $count pending changes"
+                },
+                onFailure = { e ->
+                    Log.w("MonologSync", "Manual sync failed", e)
+                    _statusBanner.value = "Sync deferred: ${e.localizedMessage ?: "offline"}"
+                },
+            )
+        }
+    }
+
+    // Snapshots & Backups
+    fun createSnapshot(label: String) {
+        val states = mediaStates.value.values.toList()
+        val pls = playlists.value
+        val json = portabilityService.exportFullJson(
+            preferences.value,
+            states,
+            pls,
+            discussions.value,
+            comments.value,
+        )
+        val snap = LibrarySnapshot(
+            id = "snap_${UUID.randomUUID().toString().take(8)}",
+            label = label.trim().ifBlank { "Library Snapshot" },
+            payloadJson = json,
+            itemCount = states.count { it.statusTag != null || it.rating != null },
+            playlistCount = pls.size,
+            createdAtEpochMs = System.currentTimeMillis(),
+        )
+        viewModelScope.launch {
+            syncRepository.saveSnapshot(snap, preferences.value.offlineModeEnabled)
+            _statusBanner.value = "Snapshot saved"
+        }
+    }
+
+    fun restoreSnapshot(snapshot: LibrarySnapshot) {
+        viewModelScope.launch {
+            val parsed = portabilityService.parseFullJsonBackup(snapshot.payloadJson)
+            syncRepository.restoreBackupData(
+                parsed.states,
+                parsed.playlists,
+                parsed.discussions,
+                parsed.comments,
+                preferences.value.offlineModeEnabled,
+            )
+            catalogRepository.hydrateMissingIds(
+                parsed.states.map { it.mediaId } + parsed.playlists.flatMap { it.mediaIds },
+                preferences.value.offlineModeEnabled,
+            )
+            _statusBanner.value = "Restored snapshot \"${snapshot.label}\""
+        }
+    }
+
+    fun deleteSnapshot(snapshotId: String) {
+        viewModelScope.launch {
+            syncRepository.deleteSnapshot(snapshotId, preferences.value.offlineModeEnabled)
+        }
+    }
+
+    fun buildFullJsonExport(): String = portabilityService.exportFullJson(
+        preferences.value,
+        mediaStates.value.values.toList(),
+        playlists.value,
+        discussions.value,
+        comments.value,
+    )
+
+    fun buildFullCsvExport(): String = portabilityService.exportCsv(cachedMedia.value, mediaStates.value)
+
+    fun buildAddonExport(platform: AddonPlatform): String =
+        portabilityService.exportAddonFormat(platform, cachedMedia.value, mediaStates.value)
+
+    fun previewJsonImport(rawJson: String) {
+        portabilityService.previewFullJsonImport(rawJson).fold(
+            onSuccess = { _jsonImportPreview.value = it },
+            onFailure = { _statusBanner.value = it.localizedMessage ?: "Invalid JSON backup" },
+        )
+    }
+
+    fun confirmJsonImport() {
+        val preview = _jsonImportPreview.value ?: return
+        _jsonImportPreview.value = null
+        viewModelScope.launch {
+            val parsed = portabilityService.parseFullJsonBackup(preview.rawJson)
+            syncRepository.restoreBackupData(
+                parsed.states,
+                parsed.playlists,
+                parsed.discussions,
+                parsed.comments,
+                preferences.value.offlineModeEnabled,
+            )
+            catalogRepository.hydrateMissingIds(
+                parsed.states.map { it.mediaId } + parsed.playlists.flatMap { it.mediaIds },
+                preferences.value.offlineModeEnabled,
+            )
+            _statusBanner.value = "Restored ${parsed.states.size} entries and ${parsed.playlists.size} playlists"
+        }
+    }
+
+    fun dismissJsonImportPreview() {
+        _jsonImportPreview.value = null
+    }
+
+    fun previewAddonImport(platform: AddonPlatform, rawInput: String) {
+        viewModelScope.launch {
+            val initialPreview = portabilityService.previewAddonImport(
+                platform,
+                rawInput,
+                cachedMedia.value,
+                mediaStates.value,
+            )
+            if (initialPreview.candidates.isEmpty()) {
+                _statusBanner.value = "No recognizable ${platform.title} entries found."
+                return@launch
+            }
+            // Attempt live API resolution for unmatched titles if online
+            if (!preferences.value.offlineModeEnabled && initialPreview.unmatchedCount > 0) {
+                val unmatchedTitles = initialPreview.candidates
+                    .filter { it.matchedMediaId == null }
+                    .map { it.sourceTitle }
+                    .distinct()
+                    .take(10)
+                coroutineScope {
+                    unmatchedTitles.map { title ->
+                        async { catalogRepository.searchAcrossAllSources(title, offlineMode = false) }
+                    }.awaitAll()
+                }
+                _importPreview.value = portabilityService.previewAddonImport(
+                    platform,
+                    rawInput,
+                    cachedMedia.value,
+                    mediaStates.value,
+                )
+            } else {
+                _importPreview.value = initialPreview
+            }
+        }
+    }
+
+    fun lookupAniListPublicList(username: String) {
+        if (preferences.value.offlineModeEnabled) {
+            _statusBanner.value = "Disable Offline Mode to fetch live AniList profiles."
+            return
+        }
+        viewModelScope.launch {
+            _statusBanner.value = "Fetching AniList profile..."
+            portabilityService.fetchAniListPublicList(username, cachedMedia.value, mediaStates.value).fold(
+                onSuccess = { preview ->
+                    _statusBanner.value = null
+                    _importPreview.value = preview
+                },
+                onFailure = { e ->
+                    _statusBanner.value = e.localizedMessage ?: "AniList lookup failed."
+                },
+            )
+        }
+    }
+
+    fun confirmAddonImport(strategy: DuplicateStrategy) {
+        val preview = _importPreview.value ?: return
+        _importPreview.value = null
+        val updates = portabilityService.resolveImportUpdates(preview, strategy, mediaStates.value)
+        viewModelScope.launch {
+            val offline = preferences.value.offlineModeEnabled
+            updates.forEach { syncRepository.upsertMediaState(it, offline) }
+            _statusBanner.value = "Imported ${updates.size} matched titles from ${preview.sourceName}"
+        }
+    }
+
+    fun dismissAddonImportPreview() {
+        _importPreview.value = null
+    }
+
+    fun clearLocalCatalogCache() {
+        viewModelScope.launch {
+            catalogRepository.clearLocalCatalogCache()
+            _statusBanner.value = "Local metadata cache cleared"
+            refreshExploreFeed(debounce = false)
+        }
+    }
+
+    private fun applyClientFilters(
+        source: List<MediaEntry>,
+        filter: ExploreFilterState,
+        states: Map<String, UserMediaState>,
+        defaultSort: SortOrder,
+        applyQueryFilter: Boolean = true,
+    ): List<MediaEntry> {
+        val q = filter.query.trim().lowercase()
+        val filtered = source.filter { entry ->
+            val st = states[entry.id]
+            val matchesType = filter.selectedMediaType == null || entry.mediaType == filter.selectedMediaType
+            val matchesQuery = !applyQueryFilter || q.isBlank() ||
+                entry.title.lowercase().contains(q) ||
+                entry.director.lowercase().contains(q) ||
+                entry.genres.any { it.lowercase().contains(q) } ||
+                entry.synopsis.lowercase().contains(q)
+            val matchesPlatform = filter.selectedPlatform == null || entry.platform.equals(filter.selectedPlatform, ignoreCase = true)
+            val matchesGenre = filter.selectedGenre == null || entry.genres.any { it.equals(filter.selectedGenre, ignoreCase = true) }
+            val matchesLanguage = filter.selectedLanguage == null ||
+                entry.originalLanguage.isBlank() ||
+                entry.originalLanguage.equals(filter.selectedLanguage, ignoreCase = true)
+            val matchesStatus = when (filter.selectedStatus) {
+                StatusFilter.ALL -> true
+                StatusFilter.WATCHING -> st?.statusTag == StatusTag.WATCHING
+                StatusFilter.FINISHED -> st?.statusTag == StatusTag.FINISHED
+                StatusFilter.ON_HOLD -> st?.statusTag == StatusTag.ON_HOLD
+                StatusFilter.DROPPED -> st?.statusTag == StatusTag.DROPPED
+                StatusFilter.PLAN_TO_WATCH -> st?.statusTag == StatusTag.PLAN_TO_WATCH
+                StatusFilter.UNTAGGED -> st?.statusTag == null
+            }
+            val matchesMinRating = filter.minRating == null ||
+                ((st?.rating?.toDouble() ?: entry.voteAverage ?: 0.0) >= filter.minRating)
+            val matchesYearFrom = filter.yearFrom == null || (entry.releaseYear > 0 && entry.releaseYear >= filter.yearFrom)
+            val matchesYearTo = filter.yearTo == null || (entry.releaseYear > 0 && entry.releaseYear <= filter.yearTo)
+            matchesType && matchesQuery && matchesPlatform && matchesGenre && matchesLanguage &&
+                matchesStatus && matchesMinRating && matchesYearFrom && matchesYearTo
+        }
+
+        val effectiveSort = if (filter.sortOrder == SortOrder.DEFAULT) {
+            if (q.isNotBlank()) SortOrder.DEFAULT else defaultSort
+        } else {
+            filter.sortOrder
+        }
+        return when (effectiveSort) {
+            SortOrder.DEFAULT -> filtered
+            SortOrder.POPULAR -> filtered.sortedByDescending { it.popularity }
+            SortOrder.LATEST -> filtered.sortedByDescending { it.releaseYear }
+            SortOrder.HIGHEST_RATED -> filtered.sortedByDescending { states[it.id]?.rating?.toDouble() ?: it.voteAverage ?: 0.0 }
+            SortOrder.LOWEST_RATED -> filtered.sortedBy { states[it.id]?.rating?.toDouble() ?: it.voteAverage ?: Double.MAX_VALUE }
+            SortOrder.YEAR_NEWEST -> filtered.sortedByDescending { it.releaseYear }
+            SortOrder.YEAR_OLDEST -> filtered.sortedBy { if (it.releaseYear > 0) it.releaseYear else Int.MAX_VALUE }
+            SortOrder.TITLE_AZ -> filtered.sortedBy { it.title }
+        }
+    }
+}

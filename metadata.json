@@ -1,0 +1,6 @@
+{
+  "name": "MONOLOG",
+  "description": "Minimalist monochromatic media tracker for Movies, TV Shows, and Anime with cloud sync and AI story search.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

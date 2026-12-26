@@ -1,0 +1,1432 @@
+package com.example.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import android.widget.MediaController
+import android.widget.VideoView
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Comment
+import androidx.compose.material.icons.automirrored.outlined.Reply
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.GifBox
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.PlayCircleOutline
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.data.model.DiscussionComment
+import com.example.data.model.DiscussionSortMode
+import com.example.data.model.DiscussionThread
+import com.example.data.model.MediaEntry
+import com.example.data.model.MediaType
+import com.example.data.model.PostMediaType
+import com.example.data.model.UserPreferences
+import com.example.data.remote.GiphyGif
+import com.example.data.remote.MediaEncodingHelper
+import com.example.data.remote.isSafeHttpsUrl
+import com.example.ui.components.HairlineBadge
+import com.example.ui.components.MonogramAvatar
+import com.example.ui.components.SpoilerTextBlock
+import com.example.ui.components.decodeImageModel
+import com.example.ui.theme.LocalMonologColors
+import com.example.ui.theme.LocalReduceMotion
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DiscussionScreen(
+    currentUserId: String,
+    catalog: List<MediaEntry>,
+    mediaById: Map<String, MediaEntry>,
+    pickerResults: List<MediaEntry>,
+    discussions: List<DiscussionThread>,
+    activeThreadComments: List<DiscussionComment>,
+    query: String,
+    selectedMediaType: MediaType?,
+    sortMode: DiscussionSortMode,
+    selectedThreadId: String?,
+    prefs: UserPreferences,
+    isGiphyConfigured: Boolean,
+    giphyResults: List<GiphyGif>,
+    isSearchingGiphy: Boolean,
+    onQueryChange: (String) -> Unit,
+    onMediaTypeChange: (MediaType?) -> Unit,
+    onSortChange: (DiscussionSortMode) -> Unit,
+    onSelectThread: (String?) -> Unit,
+    onSearchTitlesForPicker: (String) -> Unit,
+    onCreateDiscussion: (mediaId: String, title: String, body: String, hasSpoiler: Boolean, mediaType: PostMediaType, mediaUrl: String) -> Unit,
+    onDeletePost: (String) -> Unit,
+    onToggleUpvote: (DiscussionThread) -> Unit,
+    onAddReply: (mediaId: String, discussionId: String, parentId: String?, body: String, hasSpoiler: Boolean, gifUrl: String) -> Unit,
+    onToggleCommentLike: (DiscussionComment) -> Unit,
+    onSearchGifs: (String) -> Unit,
+    onClearGifs: () -> Unit,
+    onOpenMediaDetail: (String) -> Unit,
+    onOpenPublicProfile: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val ext = LocalMonologColors.current
+    var showNewThreadDialog by remember { mutableStateOf(false) }
+    var playingVideoUrl by remember { mutableStateOf<String?>(null) }
+
+    val filteredThreads = remember(discussions, query, selectedMediaType, sortMode, mediaById) {
+        val q = query.trim().lowercase()
+        val matching = discussions.filter { thread ->
+            val mediaTitle = thread.mediaTitle.ifBlank { mediaById[thread.mediaId]?.title.orEmpty() }
+            val matchesType = selectedMediaType == null || thread.mediaType == selectedMediaType
+            val matchesQuery = q.isBlank() ||
+                thread.title.lowercase().contains(q) ||
+                thread.body.lowercase().contains(q) ||
+                thread.authorName.lowercase().contains(q) ||
+                thread.authorHandle.lowercase().contains(q) ||
+                mediaTitle.lowercase().contains(q)
+            matchesType && matchesQuery
+        }
+        when (sortMode) {
+            DiscussionSortMode.LATEST -> matching.sortedByDescending { it.createdAtEpochMs }
+            DiscussionSortMode.MOST_ACTIVE -> matching.sortedByDescending { it.replyCount }
+            DiscussionSortMode.MOST_UPVOTED -> matching.sortedByDescending { it.upvoteCount }
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+        ) {
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text("DISCUSSION", style = MaterialTheme.typography.headlineLarge)
+                Text(
+                    "${filteredThreads.size} community posts · Pick a film to post",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ext.mutedText,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                placeholder = { Text("Search posts, titles, or @users...") },
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { onQueryChange("") }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("discussion_search_input"),
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                (listOf<MediaType?>(null) + MediaType.entries).forEach { type ->
+                    val selected = selectedMediaType == type
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onMediaTypeChange(type) },
+                        label = { Text(type?.label ?: "All", style = MaterialTheme.typography.labelSmall) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                DiscussionSortMode.entries.forEach { mode ->
+                    val selected = sortMode == mode
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSortChange(mode) },
+                        label = { Text(mode.label, style = MaterialTheme.typography.labelSmall) },
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (filteredThreads.isEmpty()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 20.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, ext.hairlineBorder),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text("No posts yet", style = MaterialTheme.typography.headlineSmall)
+                        Text(
+                            "Tap + to pick a Movie, TV Show, or Anime and start a Reddit-style discussion with images, video, and GIF replies.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ext.mutedText,
+                        )
+                        OutlinedButton(onClick = { showNewThreadDialog = true }) {
+                            Text("Create First Post")
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(bottom = 92.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(filteredThreads, key = { it.id }) { thread ->
+                        val titleLabel = thread.mediaTitle.ifBlank { mediaById[thread.mediaId]?.title ?: "Selected Title" }
+                        RedditPostCard(
+                            thread = thread,
+                            mediaTitle = titleLabel,
+                            canDelete = thread.authorId == currentUserId,
+                            blurSpoilers = prefs.blurSpoilers,
+                            onOpenThread = { onSelectThread(thread.id) },
+                            onOpenMedia = { onOpenMediaDetail(thread.mediaId) },
+                            onOpenAuthor = { if (thread.authorId.isNotBlank()) onOpenPublicProfile(thread.authorId) },
+                            onUpvote = { onToggleUpvote(thread) },
+                            onPlayVideo = { url -> playingVideoUrl = url },
+                            onDelete = { onDeletePost(thread.id) },
+                        )
+                    }
+                }
+            }
+        }
+
+        FloatingActionButton(
+            onClick = { showNewThreadDialog = true },
+            shape = CircleShape,
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 16.dp)
+                .testTag("create_discussion_button"),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Add,
+                contentDescription = "New post",
+            )
+        }
+    }
+
+    if (showNewThreadDialog) {
+        NewRedditPostDialog(
+            catalog = catalog,
+            pickerResults = pickerResults,
+            onSearchTitles = onSearchTitlesForPicker,
+            onDismiss = { showNewThreadDialog = false },
+            onPublish = { mediaId, title, body, spoiler, attachmentType, attachmentUrl ->
+                onCreateDiscussion(mediaId, title, body, spoiler, attachmentType, attachmentUrl)
+                showNewThreadDialog = false
+            },
+        )
+    }
+
+    val activeThread = selectedThreadId?.let { id -> discussions.firstOrNull { it.id == id } }
+    if (activeThread != null) {
+        DiscussionThreadSheet(
+            thread = activeThread,
+            mediaTitle = activeThread.mediaTitle.ifBlank { mediaById[activeThread.mediaId]?.title ?: "Selected Title" },
+            comments = activeThreadComments,
+            blurSpoilers = prefs.blurSpoilers,
+            isGiphyConfigured = isGiphyConfigured,
+            giphyResults = giphyResults,
+            isSearchingGiphy = isSearchingGiphy,
+            onDismiss = {
+                onClearGifs()
+                onSelectThread(null)
+            },
+            onOpenMedia = { onOpenMediaDetail(activeThread.mediaId) },
+            onOpenAuthor = { uid -> if (uid.isNotBlank()) onOpenPublicProfile(uid) },
+            onUpvote = { onToggleUpvote(activeThread) },
+            onPlayVideo = { url -> playingVideoUrl = url },
+            onAddReply = { parentId, body, spoiler, gifUrl ->
+                onAddReply(activeThread.mediaId, activeThread.id, parentId, body, spoiler, gifUrl)
+            },
+            onToggleCommentLike = onToggleCommentLike,
+            onSearchGifs = onSearchGifs,
+            onClearGifs = onClearGifs,
+        )
+    }
+
+    playingVideoUrl?.let { videoUrl ->
+        VideoPlayerDialog(
+            videoUrl = videoUrl,
+            onDismiss = { playingVideoUrl = null },
+        )
+    }
+}
+
+@Composable
+private fun RedditPostCard(
+    thread: DiscussionThread,
+    mediaTitle: String,
+    canDelete: Boolean,
+    blurSpoilers: Boolean,
+    onOpenThread: () -> Unit,
+    onOpenMedia: () -> Unit,
+    onOpenAuthor: () -> Unit,
+    onUpvote: () -> Unit,
+    onPlayVideo: (String) -> Unit,
+    onDelete: () -> Unit,
+) {
+    val ext = LocalMonologColors.current
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpenThread)
+            .testTag("discussion_card_${thread.id}"),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, ext.hairlineBorder),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // Movie/Show flair chip + spoiler badge
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onOpenMedia),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    HairlineBadge(text = thread.mediaType.label.uppercase(), filled = true)
+                    Text(
+                        text = mediaTitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (thread.hasSpoiler) {
+                    HairlineBadge(text = "SPOILER")
+                }
+            }
+
+            // Author header (clickable to open public profile)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 36.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onOpenAuthor)
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MonogramAvatar(
+                        name = thread.authorName,
+                        imageUrl = thread.authorAvatar,
+                        size = 28.dp,
+                    )
+                    Text(
+                        text = "${thread.authorName} · ${thread.authorHandle.ifBlank { "@monolog" }}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ext.mutedText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (canDelete) {
+                    IconButton(onClick = onDelete) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = "Delete post",
+                            modifier = Modifier.size(18.dp),
+                            tint = ext.mutedText,
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = thread.title,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+            )
+
+            if (thread.body.isNotBlank()) {
+                SpoilerTextBlock(
+                    text = thread.body,
+                    hasSpoiler = thread.hasSpoiler,
+                    blurEnabled = blurSpoilers,
+                )
+            }
+
+            // Attached Image or Video preview
+            if (thread.mediaAttachmentType != PostMediaType.NONE && thread.mediaAttachmentUrl.isNotBlank()) {
+                PostMediaAttachmentView(
+                    type = thread.mediaAttachmentType,
+                    url = thread.mediaAttachmentUrl,
+                    onPlayVideo = onPlayVideo,
+                )
+            }
+
+            // Reddit-style footer bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = if (thread.upvotedByUser) MaterialTheme.colorScheme.primary else ext.elevatedSurface,
+                    border = BorderStroke(1.dp, if (thread.upvotedByUser) MaterialTheme.colorScheme.primary else ext.hairlineBorder),
+                    modifier = Modifier
+                        .heightIn(min = 40.dp)
+                        .clickable(onClick = onUpvote),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ArrowUpward,
+                            contentDescription = "Upvote post",
+                            tint = if (thread.upvotedByUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = thread.upvoteCount.toString(),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (thread.upvotedByUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = ext.elevatedSurface,
+                    border = BorderStroke(1.dp, ext.hairlineBorder),
+                    modifier = Modifier
+                        .heightIn(min = 40.dp)
+                        .clickable(onClick = onOpenThread),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.Comment,
+                            contentDescription = "Comments",
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "${thread.replyCount} Comments",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PostMediaAttachmentView(
+    type: PostMediaType,
+    url: String,
+    onPlayVideo: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val ext = LocalMonologColors.current
+    val reduceMotion = LocalReduceMotion.current
+
+    when (type) {
+        PostMediaType.IMAGE -> {
+            val model = remember(url) { decodeImageModel(url) }
+            if (model != null) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(model)
+                        .crossfade(!reduceMotion)
+                        .build(),
+                    contentDescription = "Attached post image",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ext.elevatedSurface),
+                )
+            }
+        }
+
+        PostMediaType.VIDEO -> {
+            val isLocal = url.startsWith("content://") || url.startsWith("file://")
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(148.dp)
+                    .clickable { onPlayVideo(url) },
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFF141418),
+                border = BorderStroke(1.dp, ext.hairlineBorder),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(16.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.PlayCircleOutline,
+                            contentDescription = "Play video",
+                            tint = Color.White,
+                            modifier = Modifier.size(44.dp),
+                        )
+                        Text(
+                            text = if (isLocal) "Play Video (On-device preview)" else "Play Attached Video",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White,
+                        )
+                        Text(
+                            text = if (isLocal) "Local file — paste HTTPS URL to share across devices" else url,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.7f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        PostMediaType.NONE -> Unit
+    }
+}
+
+@Composable
+private fun NewRedditPostDialog(
+    catalog: List<MediaEntry>,
+    pickerResults: List<MediaEntry>,
+    onSearchTitles: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onPublish: (mediaId: String, title: String, body: String, hasSpoiler: Boolean, mediaType: PostMediaType, mediaUrl: String) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val ext = LocalMonologColors.current
+
+    var pickerQuery by remember { mutableStateOf("") }
+    var selectedMedia by remember { mutableStateOf<MediaEntry?>(null) }
+    var title by remember { mutableStateOf("") }
+    var body by remember { mutableStateOf("") }
+    var hasSpoiler by remember { mutableStateOf(false) }
+
+    var attachmentType by remember { mutableStateOf(PostMediaType.NONE) }
+    var attachmentUrl by remember { mutableStateOf("") }
+    var showUrlInput by remember { mutableStateOf(false) }
+    var urlDraft by remember { mutableStateOf("") }
+    var mediaStatusNote by remember { mutableStateOf<String?>(null) }
+    var isCompressing by remember { mutableStateOf(false) }
+
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            isCompressing = true
+            mediaStatusNote = null
+            scope.launch {
+                MediaEncodingHelper.compressImageToDataUrl(context, uri).fold(
+                    onSuccess = { dataUrl ->
+                        attachmentType = PostMediaType.IMAGE
+                        attachmentUrl = dataUrl
+                        mediaStatusNote = "Image attached (synced to community feed)"
+                    },
+                    onFailure = { err ->
+                        mediaStatusNote = err.localizedMessage ?: "Could not load image."
+                    },
+                )
+                isCompressing = false
+            }
+        }
+    }
+
+    val videoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            attachmentType = PostMediaType.VIDEO
+            attachmentUrl = uri.toString()
+            mediaStatusNote = "Video attached for on-device playback. Use an HTTPS URL for cross-device video."
+        }
+    }
+
+    val displayChoices = remember(pickerQuery, pickerResults, catalog) {
+        if (pickerQuery.trim().isNotBlank() && pickerResults.isNotEmpty()) {
+            pickerResults.take(8)
+        } else {
+            val q = pickerQuery.trim().lowercase()
+            catalog.filter { q.isBlank() || it.title.lowercase().contains(q) }.take(8)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Create Post") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "1. Select Movie, TV Show, or Anime (Required)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+
+                val chosen = selectedMedia
+                if (chosen != null) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ext.elevatedSurface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                HairlineBadge(text = chosen.mediaType.label.uppercase(), filled = true)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(chosen.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            TextButton(onClick = { selectedMedia = null }) { Text("Change") }
+                        }
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = pickerQuery,
+                        onValueChange = { q ->
+                            pickerQuery = q
+                            if (q.trim().length >= 2) onSearchTitles(q)
+                        },
+                        label = { Text("Search film, TV show, or anime") },
+                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("post_movie_picker_input"),
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(displayChoices, key = { it.id }) { item ->
+                            FilterChip(
+                                selected = false,
+                                onClick = { selectedMedia = item },
+                                label = {
+                                    Text(
+                                        "${item.title} (${item.releaseYear.takeIf { it > 0 } ?: item.mediaType.label})",
+                                        maxLines = 1,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = ext.hairlineBorder)
+                Text(
+                    text = "2. Write your post",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ext.mutedText,
+                )
+
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Post headline") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("post_title_input"),
+                )
+
+                OutlinedTextField(
+                    value = body,
+                    onValueChange = { body = it },
+                    label = { Text("Share thoughts, theory, scene breakdown...") },
+                    minLines = 3,
+                    maxLines = 5,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("post_body_input"),
+                )
+
+                // Media Picker Buttons
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    ) {
+                        Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text("Image", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 4.dp))
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                        },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    ) {
+                        Icon(Icons.Outlined.VideoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text("Video", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 4.dp))
+                    }
+                    OutlinedButton(
+                        onClick = { showUrlInput = !showUrlInput },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    ) {
+                        Icon(Icons.Outlined.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text("URL", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 4.dp))
+                    }
+                }
+
+                AnimatedVisibility(visible = showUrlInput) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = urlDraft,
+                            onValueChange = { urlDraft = it },
+                            label = { Text("HTTPS image or video URL") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Button(
+                            onClick = {
+                                if (isSafeHttpsUrl(urlDraft)) {
+                                    val clean = urlDraft.trim()
+                                    val isVid = clean.endsWith(".mp4", true) || clean.endsWith(".webm", true) || clean.endsWith(".mov", true)
+                                    attachmentType = if (isVid) PostMediaType.VIDEO else PostMediaType.IMAGE
+                                    attachmentUrl = clean
+                                    mediaStatusNote = "HTTPS ${attachmentType.label.lowercase()} URL attached"
+                                    showUrlInput = false
+                                } else {
+                                    mediaStatusNote = "Please enter a valid https:// URL."
+                                }
+                            },
+                        ) { Text("Add") }
+                    }
+                }
+
+                if (isCompressing) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Text("Optimizing image...", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
+                    }
+                }
+
+                mediaStatusNote?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
+                }
+
+                if (attachmentType != PostMediaType.NONE && attachmentUrl.isNotBlank()) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        PostMediaAttachmentView(
+                            type = attachmentType,
+                            url = attachmentUrl,
+                            onPlayVideo = {},
+                        )
+                        IconButton(
+                            onClick = {
+                                attachmentType = PostMediaType.NONE
+                                attachmentUrl = ""
+                                mediaStatusNote = null
+                            },
+                            modifier = Modifier.align(Alignment.TopEnd),
+                        ) {
+                            Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.65f)) {
+                                Icon(
+                                    Icons.Outlined.Close,
+                                    contentDescription = "Remove attachment",
+                                    tint = Color.White,
+                                    modifier = Modifier.padding(4.dp).size(16.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Contains spoilers", style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = hasSpoiler, onCheckedChange = { hasSpoiler = it })
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val chosen = selectedMedia ?: return@Button
+                    onPublish(chosen.id, title, body, hasSpoiler, attachmentType, attachmentUrl)
+                },
+                enabled = selectedMedia != null && title.isNotBlank() && (body.isNotBlank() || attachmentType != PostMediaType.NONE) && !isCompressing,
+                modifier = Modifier.testTag("publish_post_button"),
+            ) {
+                Text("Publish")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DiscussionThreadSheet(
+    thread: DiscussionThread,
+    mediaTitle: String,
+    comments: List<DiscussionComment>,
+    blurSpoilers: Boolean,
+    isGiphyConfigured: Boolean,
+    giphyResults: List<GiphyGif>,
+    isSearchingGiphy: Boolean,
+    onDismiss: () -> Unit,
+    onOpenMedia: () -> Unit,
+    onOpenAuthor: (String) -> Unit,
+    onUpvote: () -> Unit,
+    onPlayVideo: (String) -> Unit,
+    onAddReply: (parentId: String?, body: String, hasSpoiler: Boolean, gifUrl: String) -> Unit,
+    onToggleCommentLike: (DiscussionComment) -> Unit,
+    onSearchGifs: (String) -> Unit,
+    onClearGifs: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val ext = LocalMonologColors.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    BackHandler(onBack = onDismiss)
+
+    var replyText by remember { mutableStateOf("") }
+    var replySpoiler by remember { mutableStateOf(false) }
+    var replyingToId by remember { mutableStateOf<String?>(null) }
+    var selectedGifUrl by remember { mutableStateOf("") }
+    var showGifPicker by remember { mutableStateOf(false) }
+    var gifQuery by remember { mutableStateOf("") }
+    var gifUrlDraft by remember { mutableStateOf("") }
+    var gifNote by remember { mutableStateOf<String?>(null) }
+
+    val gifImagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                MediaEncodingHelper.compressImageToDataUrl(context, uri, maxDimension = 480, maxBase64Chars = 95_000).fold(
+                    onSuccess = { dataUrl ->
+                        selectedGifUrl = dataUrl
+                        showGifPicker = false
+                        gifNote = null
+                    },
+                    onFailure = { err ->
+                        gifNote = err.localizedMessage ?: "Image too large."
+                    },
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(showGifPicker) {
+        if (showGifPicker && isGiphyConfigured && giphyResults.isEmpty()) {
+            onSearchGifs("")
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(onClick = onOpenMedia),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    HairlineBadge(text = thread.mediaType.label.uppercase(), filled = true)
+                    Text(
+                        text = mediaTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Close thread")
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { onOpenAuthor(thread.authorId) },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                MonogramAvatar(name = thread.authorName, imageUrl = thread.authorAvatar, size = 32.dp)
+                Column {
+                    Text(thread.authorName, style = MaterialTheme.typography.titleSmall)
+                    Text(thread.authorHandle.ifBlank { "@monolog" }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+
+            Text(thread.title, style = MaterialTheme.typography.headlineSmall)
+            SpoilerTextBlock(
+                text = thread.body,
+                hasSpoiler = thread.hasSpoiler,
+                blurEnabled = blurSpoilers,
+            )
+
+            if (thread.mediaAttachmentType != PostMediaType.NONE && thread.mediaAttachmentUrl.isNotBlank()) {
+                PostMediaAttachmentView(
+                    type = thread.mediaAttachmentType,
+                    url = thread.mediaAttachmentUrl,
+                    onPlayVideo = onPlayVideo,
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = onUpvote) {
+                    Icon(Icons.Outlined.ArrowUpward, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text("${thread.upvoteCount} Upvotes", modifier = Modifier.padding(start = 6.dp))
+                }
+                Text("${comments.size} Comments", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
+            }
+
+            HorizontalDivider(color = ext.hairlineBorder)
+
+            Text("COMMENTS (${comments.size})", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
+
+            val topLevel = comments.filter { it.parentCommentId == null }
+            if (topLevel.isEmpty()) {
+                Text("No comments yet. Add a note or GIF below.", style = MaterialTheme.typography.bodySmall, color = ext.mutedText)
+            } else {
+                topLevel.forEach { comment ->
+                    val replies = comments.filter { it.parentCommentId == comment.id }
+                    RedditCommentCard(
+                        comment = comment,
+                        replies = replies,
+                        blurSpoilers = blurSpoilers,
+                        onOpenAuthor = onOpenAuthor,
+                        onLike = onToggleCommentLike,
+                        onReplyClick = { replyingToId = comment.id },
+                    )
+                }
+            }
+
+            HorizontalDivider(color = ext.hairlineBorder)
+
+            if (replyingToId != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Replying inline to comment", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
+                    TextButton(onClick = { replyingToId = null }) { Text("Cancel") }
+                }
+            }
+
+            if (selectedGifUrl.isNotBlank()) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    val model = remember(selectedGifUrl) { decodeImageModel(selectedGifUrl) }
+                    if (model != null) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context).data(model).build(),
+                            contentDescription = "Selected GIF",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .height(120.dp)
+                                .aspectRatio(1.4f)
+                                .clip(RoundedCornerShape(10.dp)),
+                        )
+                    }
+                    IconButton(
+                        onClick = { selectedGifUrl = "" },
+                        modifier = Modifier.align(Alignment.TopEnd),
+                    ) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Remove GIF")
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = replyText,
+                onValueChange = { replyText = it },
+                label = { Text(if (replyingToId != null) "Write a reply..." else "Add a comment or attach a GIF...") },
+                minLines = 2,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("comment_reply_input"),
+            )
+
+            AnimatedVisibility(visible = showGifPicker) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = ext.elevatedSurface,
+                    border = BorderStroke(1.dp, ext.hairlineBorder),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Attach GIF or Reaction", style = MaterialTheme.typography.titleSmall)
+                            TextButton(
+                                onClick = {
+                                    gifImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                },
+                            ) {
+                                Text("From Gallery")
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = gifUrlDraft,
+                                onValueChange = { gifUrlDraft = it },
+                                label = { Text("Paste GIF URL (https://...)") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Button(
+                                onClick = {
+                                    if (isSafeHttpsUrl(gifUrlDraft)) {
+                                        selectedGifUrl = gifUrlDraft.trim()
+                                        gifUrlDraft = ""
+                                        showGifPicker = false
+                                        gifNote = null
+                                    } else {
+                                        gifNote = "Enter a valid https:// GIF URL."
+                                    }
+                                },
+                            ) { Text("Use") }
+                        }
+
+                        if (isGiphyConfigured) {
+                            OutlinedTextField(
+                                value = gifQuery,
+                                onValueChange = { q ->
+                                    gifQuery = q
+                                    onSearchGifs(q)
+                                },
+                                label = { Text("Search GIPHY") },
+                                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            if (isSearchingGiphy) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            } else if (giphyResults.isNotEmpty()) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(giphyResults, key = { it.id }) { gif ->
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(context).data(gif.previewUrl).build(),
+                                            contentDescription = gif.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(92.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable {
+                                                    selectedGifUrl = gif.fullUrl
+                                                    showGifPicker = false
+                                                    onClearGifs()
+                                                },
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = "Paste any HTTPS GIF URL, pick from Gallery, or add GIPHY_API_KEY in .env for live GIF search.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.mutedText,
+                            )
+                        }
+                        gifNote?.let {
+                            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    IconButton(
+                        onClick = { showGifPicker = !showGifPicker },
+                        modifier = Modifier.testTag("toggle_gif_picker_button"),
+                    ) {
+                        Icon(
+                            Icons.Outlined.GifBox,
+                            contentDescription = "Attach GIF",
+                            tint = if (showGifPicker || selectedGifUrl.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    Switch(checked = replySpoiler, onCheckedChange = { replySpoiler = it })
+                    Text("Spoiler", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 4.dp))
+                }
+                Button(
+                    onClick = {
+                        if (replyText.isNotBlank() || selectedGifUrl.isNotBlank()) {
+                            onAddReply(replyingToId, replyText, replySpoiler, selectedGifUrl)
+                            replyText = ""
+                            replySpoiler = false
+                            replyingToId = null
+                            selectedGifUrl = ""
+                            showGifPicker = false
+                        }
+                    },
+                    enabled = replyText.isNotBlank() || selectedGifUrl.isNotBlank(),
+                    modifier = Modifier.testTag("submit_comment_button"),
+                ) {
+                    Text("Post")
+                }
+            }
+
+            Spacer(modifier = Modifier.height(28.dp))
+        }
+    }
+}
+
+@Composable
+private fun RedditCommentCard(
+    comment: DiscussionComment,
+    replies: List<DiscussionComment>,
+    blurSpoilers: Boolean,
+    onOpenAuthor: (String) -> Unit,
+    onLike: (DiscussionComment) -> Unit,
+    onReplyClick: () -> Unit,
+) {
+    val context = LocalContext.current
+    val ext = LocalMonologColors.current
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        color = ext.elevatedSurface,
+        border = BorderStroke(1.dp, ext.hairlineBorder),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { onOpenAuthor(comment.authorId) },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    MonogramAvatar(name = comment.authorName, imageUrl = comment.authorAvatar, size = 24.dp)
+                    Text(comment.authorName, style = MaterialTheme.typography.titleSmall)
+                    if (comment.authorHandle.isNotBlank()) {
+                        Text(comment.authorHandle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                if (comment.hasSpoiler) HairlineBadge(text = "SPOILER")
+            }
+
+            if (comment.body.isNotBlank()) {
+                SpoilerTextBlock(
+                    text = comment.body,
+                    hasSpoiler = comment.hasSpoiler,
+                    blurEnabled = blurSpoilers,
+                )
+            }
+
+            if (comment.gifUrl.isNotBlank()) {
+                val model = remember(comment.gifUrl) { decodeImageModel(comment.gifUrl) }
+                if (model != null) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context).data(model).build(),
+                        contentDescription = "Comment GIF",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth(0.75f)
+                            .heightIn(max = 180.dp)
+                            .clip(RoundedCornerShape(8.dp)),
+                    )
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { onLike(comment) }) {
+                    Icon(
+                        imageVector = if (comment.likedByUser) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = "Like comment",
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text("${comment.likeCount}", modifier = Modifier.padding(start = 4.dp))
+                }
+                TextButton(onClick = onReplyClick) {
+                    Icon(Icons.AutoMirrored.Outlined.Reply, contentDescription = "Reply", modifier = Modifier.size(16.dp))
+                    Text("Reply", modifier = Modifier.padding(start = 4.dp))
+                }
+            }
+
+            if (replies.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    replies.forEach { reply ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, ext.hairlineBorder),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.clickable { onOpenAuthor(reply.authorId) },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(reply.authorName, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                    if (reply.authorHandle.isNotBlank()) {
+                                        Text(reply.authorHandle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                                if (reply.body.isNotBlank()) {
+                                    SpoilerTextBlock(
+                                        text = reply.body,
+                                        hasSpoiler = reply.hasSpoiler,
+                                        blurEnabled = blurSpoilers,
+                                    )
+                                }
+                                if (reply.gifUrl.isNotBlank()) {
+                                    val replyModel = remember(reply.gifUrl) { decodeImageModel(reply.gifUrl) }
+                                    if (replyModel != null) {
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(context).data(replyModel).build(),
+                                            contentDescription = "Reply GIF",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxWidth(0.7f)
+                                                .heightIn(max = 150.dp)
+                                                .clip(RoundedCornerShape(8.dp)),
+                                        )
+                                    }
+                                }
+                                TextButton(onClick = { onLike(reply) }) {
+                                    Icon(
+                                        imageVector = if (reply.likedByUser) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                                        contentDescription = "Like reply",
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text("${reply.likeCount}", modifier = Modifier.padding(start = 4.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoPlayerDialog(
+    videoUrl: String,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Video Preview") },
+        text = {
+            AndroidView(
+                factory = { ctx ->
+                    VideoView(ctx).apply {
+                        val controller = MediaController(ctx)
+                        controller.setAnchorView(this)
+                        setMediaController(controller)
+                        setVideoURI(Uri.parse(videoUrl))
+                        setOnPreparedListener { mp ->
+                            mp.isLooping = true
+                            start()
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(240.dp)
+                    .clip(RoundedCornerShape(10.dp)),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
+}

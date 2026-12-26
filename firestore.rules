@@ -1,0 +1,448 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHandleKey(handle) {
+      return handle is string && handle.size() >= 2 && handle.size() <= 32 && handle.matches('^[a-z0-9._\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isSafeMediaString(s) {
+      return s is string && s.size() <= 130000 && (
+        s.size() == 0 ||
+        s.matches('^https://.*') ||
+        s.matches('^data:image/(jpeg|png|webp);base64,.*')
+      );
+    }
+
+    function isSafeBannerString(s) {
+      return isSafeMediaString(s) || s.matches('^preset:(noir|crimson|slate|olive)$');
+    }
+
+    function isSafeHttpsOrEmpty(s) {
+      return s is string && s.size() <= 1024 && (
+        s.size() == 0 ||
+        s.matches('^https://.*')
+      );
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
+             data.handle is string && data.handle.size() >= 1 && data.handle.size() <= 32 &&
+             data.bio is string && data.bio.size() <= 240 &&
+             data.favoriteMedium in ['All', 'Movie', 'TV Show', 'Anime'] &&
+             data.theme in ['DARK', 'LIGHT', 'OLED', 'LAVENDER', 'DUSK_LAVENDER', 'BEIGE', 'SAGE', 'TERRACOTTA'] &&
+             data.viewMode in ['GRID', 'ROWS'] &&
+             data.grayscaleArtwork is bool &&
+             data.compactDensity is bool &&
+             data.defaultSort is string && data.defaultSort.size() >= 1 && data.defaultSort.size() <= 40 &&
+             data.reduceMotion is bool &&
+             data.fontScale is number && data.fontScale >= 0.85 && data.fontScale <= 1.4 &&
+             data.blurSpoilers is bool &&
+             data.hideRatingsOnCards is bool &&
+             data.aiMatchThreshold is int && data.aiMatchThreshold >= 0 && data.aiMatchThreshold <= 100 &&
+             data.aiIncludePlanToWatch is bool &&
+             (!('avatarDataOrUrl' in data) || isSafeMediaString(data.avatarDataOrUrl)) &&
+             (!('bannerDataOrUrl' in data) || isSafeBannerString(data.bannerDataOrUrl)) &&
+             (!('profileFrameStyle' in data) || data.profileFrameStyle in ['MINIMAL', 'CINEMA', 'GLOW', 'MONO']);
+    }
+
+    function isValidMediaState(data, userId, mediaId) {
+      return data.userId == userId &&
+             data.mediaId == mediaId &&
+             (!('statusTag' in data) || data.statusTag in ['Watching', 'Finished', 'On Hold', 'Dropped', 'Plan to Watch']) &&
+             (!('rating' in data) || (data.rating is int && data.rating >= 1 && data.rating <= 10)) &&
+             (!('reviewText' in data) || (data.reviewText is string && data.reviewText.size() <= 2000));
+    }
+
+    function isValidPlaylist(data, userId) {
+      return data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.sortMode in ['CUSTOM', 'MEDIA_TYPE', 'GENRE_PLATFORM', 'CREATOR', 'YEAR', 'RATING'] &&
+             data.mediaIds is list && data.mediaIds.size() <= 500 &&
+             (data.mediaIds.size() == 0 || data.mediaIds[0] is string) &&
+             (!('isPublic' in data) || data.isPublic is bool) &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 300));
+    }
+
+    function isValidSnapshot(data, userId) {
+      return data.userId == userId &&
+             data.label is string && data.label.size() >= 1 && data.label.size() <= 100 &&
+             data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 500000 &&
+             data.itemCount is int && data.itemCount >= 0 &&
+             data.playlistCount is int && data.playlistCount >= 0;
+    }
+
+    function isValidDiscussionThread(data, userId) {
+      return data.userId == userId &&
+             data.mediaId is string && data.mediaId.size() >= 1 && data.mediaId.size() <= 128 &&
+             data.mediaType in ['Movie', 'TV Show', 'Anime'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.body is string && data.body.size() >= 1 && data.body.size() <= 4000 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 50 &&
+             data.hasSpoiler is bool &&
+             data.upvoteCount is int && data.upvoteCount >= 0 &&
+             data.upvotedByUser is bool &&
+             data.replyCount is int && data.replyCount >= 0 &&
+             (!('mediaTitle' in data) || (data.mediaTitle is string && data.mediaTitle.size() <= 180)) &&
+             (!('authorHandle' in data) || (data.authorHandle is string && data.authorHandle.size() <= 32)) &&
+             (!('authorAvatar' in data) || isSafeMediaString(data.authorAvatar)) &&
+             (!('mediaAttachmentType' in data) || data.mediaAttachmentType in ['NONE', 'IMAGE', 'VIDEO']) &&
+             (!('mediaAttachmentUrl' in data) || isSafeMediaString(data.mediaAttachmentUrl));
+    }
+
+    function isValidComment(data, userId) {
+      return data.userId == userId &&
+             data.mediaId is string && data.mediaId.size() >= 1 && data.mediaId.size() <= 128 &&
+             (!('parentCommentId' in data) || (data.parentCommentId is string && data.parentCommentId.size() <= 128)) &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 50 &&
+             data.body is string && data.body.size() <= 2000 &&
+             (!('authorHandle' in data) || (data.authorHandle is string && data.authorHandle.size() <= 32)) &&
+             (!('authorAvatar' in data) || isSafeMediaString(data.authorAvatar)) &&
+             (!('gifUrl' in data) || isSafeMediaString(data.gifUrl)) &&
+             (data.body.size() >= 1 || (('gifUrl' in data) && data.gifUrl.size() >= 8)) &&
+             data.hasSpoiler is bool &&
+             data.likeCount is int && data.likeCount >= 0 &&
+             data.likedByUser is bool;
+    }
+
+    function isValidPublicProfile(data, userId) {
+      return data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
+             data.handle is string && data.handle.size() >= 1 && data.handle.size() <= 32 &&
+             data.bio is string && data.bio.size() <= 240 &&
+             data.favoriteMedium in ['All', 'Movie', 'TV Show', 'Anime'] &&
+             isSafeMediaString(data.avatarDataOrUrl) &&
+             isSafeBannerString(data.bannerDataOrUrl) &&
+             data.profileFrameStyle in ['MINIMAL', 'CINEMA', 'GLOW', 'MONO'] &&
+             data.publicCollectionCount is int && data.publicCollectionCount >= 0 &&
+             data.reviewCount is int && data.reviewCount >= 0;
+    }
+
+    function isValidPublicCollection(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 50 &&
+             data.ownerHandle is string && data.ownerHandle.size() >= 1 && data.ownerHandle.size() <= 32 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.description is string && data.description.size() <= 300 &&
+             data.sortMode in ['CUSTOM', 'MEDIA_TYPE', 'GENRE_PLATFORM', 'CREATOR', 'YEAR', 'RATING'] &&
+             data.mediaIds is list && data.mediaIds.size() <= 500 &&
+             data.posterUrls is list && data.posterUrls.size() <= 8;
+    }
+
+    function isValidPublicReview(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 50 &&
+             data.authorHandle is string && data.authorHandle.size() >= 1 && data.authorHandle.size() <= 32 &&
+             isSafeMediaString(data.authorAvatar) &&
+             data.mediaId is string && data.mediaId.size() >= 1 && data.mediaId.size() <= 128 &&
+             data.mediaTitle is string && data.mediaTitle.size() >= 1 && data.mediaTitle.size() <= 180 &&
+             data.mediaType in ['Movie', 'TV Show', 'Anime'] &&
+             isSafeHttpsOrEmpty(data.mediaPosterUrl) &&
+             data.releaseYear is int && data.releaseYear >= 0 && data.releaseYear <= 2100 &&
+             (!('rating' in data) || (data.rating is int && data.rating >= 1 && data.rating <= 10)) &&
+             data.reviewText is string && data.reviewText.size() >= 1 && data.reviewText.size() <= 2000;
+    }
+
+    function isValidUsernameDoc(data, handle) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.handle == handle &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 128 &&
+             data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    // Username -> Email single-doc lookup for username/email login (NO list/enumeration allowed)
+    match /usernames/{handle} {
+      allow get: if isValidHandleKey(handle);
+      allow list: if false;
+      allow create: if isSignedIn() &&
+                       isValidHandleKey(handle) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'handle', 'email', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'handle', 'email', 'updatedAt']) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidUsernameDoc(incoming(), handle);
+      allow update: if isSignedIn() &&
+                       isValidHandleKey(handle) &&
+                       existing().userId == request.auth.uid &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().handle == handle &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidUsernameDoc(incoming(), handle);
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // Public Community Profiles
+    match /publicProfiles/{userId} {
+      allow get, list: if isSignedIn();
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidPublicProfile(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidPublicProfile(incoming(), userId);
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    // Public Collections (Explore -> Collections & Profiles)
+    match /publicCollections/{collectionId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() &&
+                       isValidId(collectionId) &&
+                       incoming().userId == request.auth.uid &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidPublicCollection(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(collectionId) &&
+                       existing().userId == request.auth.uid &&
+                       incoming().userId == existing().userId &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidPublicCollection(incoming());
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // Public Reviews (Explore -> Reviews, Film Pages & Profiles)
+    match /publicReviews/{reviewId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() &&
+                       isValidId(reviewId) &&
+                       incoming().userId == request.auth.uid &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidPublicReview(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(reviewId) &&
+                       existing().userId == request.auth.uid &&
+                       incoming().userId == existing().userId &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidPublicReview(incoming());
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // Shared Reddit-style Community Posts & Comments
+    match /communityPosts/{postId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() &&
+                       isValidId(postId) &&
+                       incoming().userId == request.auth.uid &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidDiscussionThread(incoming(), incoming().userId);
+      allow update: if isSignedIn() &&
+                       isValidId(postId) &&
+                       isValidTimestamp(incoming().updatedAt) && (
+                         (existing().userId == request.auth.uid &&
+                          incoming().userId == existing().userId &&
+                          isValidDiscussionThread(incoming(), existing().userId)) ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['upvoteCount', 'replyCount', 'updatedAt']) &&
+                          incoming().upvoteCount is int && incoming().upvoteCount >= 0 &&
+                          incoming().upvoteCount <= existing().upvoteCount + 1 &&
+                          incoming().upvoteCount >= existing().upvoteCount - 1 &&
+                          incoming().replyCount is int && incoming().replyCount >= 0 &&
+                          incoming().replyCount <= existing().replyCount + 1)
+                       );
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+
+      match /comments/{commentId} {
+        allow get, list: if isSignedIn();
+        allow create: if isSignedIn() &&
+                         isValidId(commentId) &&
+                         incoming().userId == request.auth.uid &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidComment(incoming(), incoming().userId);
+        allow update: if isSignedIn() &&
+                         isValidId(commentId) &&
+                         isValidTimestamp(incoming().updatedAt) && (
+                           (existing().userId == request.auth.uid &&
+                            incoming().userId == existing().userId &&
+                            isValidComment(incoming(), existing().userId)) ||
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['likeCount', 'updatedAt']) &&
+                            incoming().likeCount is int && incoming().likeCount >= 0 &&
+                            incoming().likeCount <= existing().likeCount + 1 &&
+                            incoming().likeCount >= existing().likeCount - 1)
+                         );
+        allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+      }
+    }
+
+    // Private per-user data tree
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'handle', 'bio', 'favoriteMedium', 'theme', 'viewMode', 'grayscaleArtwork', 'compactDensity', 'defaultSort', 'reduceMotion', 'fontScale', 'blurSpoilers', 'hideRatingsOnCards', 'aiMatchThreshold', 'aiIncludePlanToWatch', 'createdAt', 'updatedAt']) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /mediaStates/{mediaId} {
+        allow get: if isOwner(userId) && isValidId(mediaId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(mediaId) &&
+                         incoming().keys().hasAll(['userId', 'mediaId', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'mediaId', 'statusTag', 'rating', 'reviewText', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidMediaState(incoming(), userId, mediaId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(mediaId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().mediaId == existing().mediaId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidMediaState(incoming(), userId, mediaId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['statusTag', 'rating', 'reviewText', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(mediaId);
+      }
+
+      match /playlists/{playlistId} {
+        allow get: if isOwner(userId) && isValidId(playlistId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(playlistId) &&
+                         incoming().keys().hasAll(['userId', 'name', 'sortMode', 'mediaIds', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidPlaylist(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(playlistId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidPlaylist(incoming(), userId);
+
+        allow delete: if isOwner(userId) && isValidId(playlistId);
+      }
+
+      match /snapshots/{snapshotId} {
+        allow get: if isOwner(userId) && isValidId(snapshotId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(snapshotId) &&
+                         incoming().keys().hasAll(['userId', 'label', 'payloadJson', 'itemCount', 'playlistCount', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'label', 'payloadJson', 'itemCount', 'playlistCount', 'createdAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidSnapshot(incoming(), userId);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(snapshotId);
+      }
+
+      match /discussions/{discussionId} {
+        allow get: if isOwner(userId) && isValidId(discussionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(discussionId) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidDiscussionThread(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(discussionId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().mediaId == existing().mediaId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidDiscussionThread(incoming(), userId);
+
+        allow delete: if isOwner(userId) && isValidId(discussionId);
+
+        match /comments/{commentId} {
+          allow get: if isOwner(userId) && isValidId(commentId);
+          allow list: if isOwner(userId);
+
+          allow create: if isOwner(userId) &&
+                           isValidId(commentId) &&
+                           isValidTimestamp(incoming().createdAt) &&
+                           isValidTimestamp(incoming().updatedAt) &&
+                           isValidComment(incoming(), userId);
+
+          allow update: if isOwner(userId) &&
+                           isValidId(commentId) &&
+                           incoming().userId == existing().userId &&
+                           incoming().mediaId == existing().mediaId &&
+                           incoming().createdAt == existing().createdAt &&
+                           isValidTimestamp(incoming().updatedAt) &&
+                           isValidComment(incoming(), userId);
+
+          allow delete: if isOwner(userId) && isValidId(commentId);
+        }
+      }
+
+      match /titleComments/{commentId} {
+        allow get: if isOwner(userId) && isValidId(commentId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(commentId) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidComment(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(commentId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().mediaId == existing().mediaId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidComment(incoming(), userId);
+
+        allow delete: if isOwner(userId) && isValidId(commentId);
+      }
+    }
+  }
+}

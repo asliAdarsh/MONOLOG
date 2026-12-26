@@ -1,0 +1,114 @@
+package com.example.data.local
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+@Database(
+    entities = [
+        MediaStateEntity::class,
+        PlaylistEntity::class,
+        DiscussionEntity::class,
+        CommentEntity::class,
+        SnapshotEntity::class,
+        PendingSyncEntity::class,
+        CachedMediaEntity::class,
+        CachedArtistEntity::class,
+    ],
+    version = 3,
+    exportSchema = false,
+)
+abstract class MonologDatabase : RoomDatabase() {
+    abstract fun monologDao(): MonologDao
+
+    companion object {
+        @Volatile
+        private var instance: MonologDatabase? = null
+
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `cached_media` (
+                        `mediaId` TEXT NOT NULL PRIMARY KEY,
+                        `title` TEXT NOT NULL,
+                        `mediaType` TEXT NOT NULL,
+                        `platform` TEXT NOT NULL,
+                        `releaseYear` INTEGER NOT NULL,
+                        `durationLabel` TEXT NOT NULL,
+                        `genresSerialized` TEXT NOT NULL,
+                        `director` TEXT NOT NULL,
+                        `castIdsSerialized` TEXT NOT NULL,
+                        `synopsis` TEXT NOT NULL,
+                        `moodTagsSerialized` TEXT NOT NULL,
+                        `posterUrl` TEXT NOT NULL,
+                        `backdropUrl` TEXT NOT NULL,
+                        `editorialSubtitle` TEXT NOT NULL,
+                        `similarIdsSerialized` TEXT NOT NULL,
+                        `voteAverage` REAL,
+                        `detailsHydrated` INTEGER NOT NULL,
+                        `updatedAtEpochMs` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `cached_artists` (
+                        `artistId` TEXT NOT NULL PRIMARY KEY,
+                        `name` TEXT NOT NULL,
+                        `primaryRole` TEXT NOT NULL,
+                        `biography` TEXT NOT NULL,
+                        `creditsSerialized` TEXT NOT NULL,
+                        `profileImageUrl` TEXT NOT NULL,
+                        `detailsHydrated` INTEGER NOT NULL,
+                        `updatedAtEpochMs` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `playlists` ADD COLUMN `isPublic` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `playlists` ADD COLUMN `description` TEXT NOT NULL DEFAULT ''")
+
+                db.execSQL("ALTER TABLE `discussions` ADD COLUMN `mediaTitle` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `discussions` ADD COLUMN `authorId` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `discussions` ADD COLUMN `authorHandle` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `discussions` ADD COLUMN `authorAvatar` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `discussions` ADD COLUMN `mediaAttachmentType` TEXT NOT NULL DEFAULT 'NONE'")
+                db.execSQL("ALTER TABLE `discussions` ADD COLUMN `mediaAttachmentUrl` TEXT NOT NULL DEFAULT ''")
+
+                db.execSQL("ALTER TABLE `comments` ADD COLUMN `authorId` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `comments` ADD COLUMN `authorHandle` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `comments` ADD COLUMN `authorAvatar` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `comments` ADD COLUMN `gifUrl` TEXT NOT NULL DEFAULT ''")
+
+                db.execSQL("ALTER TABLE `cached_media` ADD COLUMN `imdbId` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `cached_media` ADD COLUMN `originalLanguage` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `cached_media` ADD COLUMN `popularity` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `cached_media` ADD COLUMN `imdbRating` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `cached_media` ADD COLUMN `rottenTomatoesScore` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `cached_media` ADD COLUMN `metacriticScore` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `cached_media` ADD COLUMN `externalRatingsHydrated` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        fun getInstance(context: Context): MonologDatabase {
+            return instance ?: synchronized(this) {
+                instance ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    MonologDatabase::class.java,
+                    "monolog_cache.db",
+                )
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .build()
+                    .also { instance = it }
+            }
+        }
+    }
+}

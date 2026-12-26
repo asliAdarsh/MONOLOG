@@ -1,0 +1,235 @@
+package com.example.data.local
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+import com.example.data.model.PostMediaType
+
+@Entity(tableName = "media_states")
+data class MediaStateEntity(
+    @PrimaryKey val mediaId: String,
+    val userId: String,
+    val statusTag: String?,
+    val rating: Int?,
+    val reviewText: String,
+    val updatedAtEpochMs: Long,
+)
+
+@Entity(tableName = "playlists")
+data class PlaylistEntity(
+    @PrimaryKey val id: String,
+    val userId: String,
+    val name: String,
+    val sortMode: String,
+    val mediaIdsSerialized: String,
+    val updatedAtEpochMs: Long,
+    val isPublic: Boolean = false,
+    val description: String = "",
+)
+
+@Entity(tableName = "discussions")
+data class DiscussionEntity(
+    @PrimaryKey val id: String,
+    val userId: String,
+    val mediaId: String,
+    val mediaType: String,
+    val title: String,
+    val body: String,
+    val authorName: String,
+    val hasSpoiler: Boolean,
+    val upvoteCount: Int,
+    val upvotedByUser: Boolean,
+    val replyCount: Int,
+    val createdAtEpochMs: Long,
+    val isSeeded: Boolean,
+    val mediaTitle: String = "",
+    val authorId: String = "",
+    val authorHandle: String = "",
+    val authorAvatar: String = "",
+    val mediaAttachmentType: String = "NONE",
+    val mediaAttachmentUrl: String = "",
+)
+
+@Entity(tableName = "comments")
+data class CommentEntity(
+    @PrimaryKey val id: String,
+    val userId: String,
+    val discussionId: String?,
+    val mediaId: String,
+    val parentCommentId: String?,
+    val authorName: String,
+    val body: String,
+    val hasSpoiler: Boolean,
+    val likeCount: Int,
+    val likedByUser: Boolean,
+    val createdAtEpochMs: Long,
+    val authorId: String = "",
+    val authorHandle: String = "",
+    val authorAvatar: String = "",
+    val gifUrl: String = "",
+)
+
+@Entity(tableName = "snapshots")
+data class SnapshotEntity(
+    @PrimaryKey val id: String,
+    val userId: String,
+    val label: String,
+    val payloadJson: String,
+    val itemCount: Int,
+    val playlistCount: Int,
+    val createdAtEpochMs: Long,
+)
+
+@Entity(tableName = "pending_sync")
+data class PendingSyncEntity(
+    @PrimaryKey val key: String,
+    val userId: String,
+    val entityType: String,
+    val entityId: String,
+    val operation: String,
+    val createdAtEpochMs: Long,
+)
+
+@Entity(tableName = "cached_media")
+data class CachedMediaEntity(
+    @PrimaryKey val mediaId: String,
+    val title: String,
+    val mediaType: String,
+    val platform: String,
+    val releaseYear: Int,
+    val durationLabel: String,
+    val genresSerialized: String,
+    val director: String,
+    val castIdsSerialized: String,
+    val synopsis: String,
+    val moodTagsSerialized: String,
+    val posterUrl: String,
+    val backdropUrl: String,
+    val editorialSubtitle: String,
+    val similarIdsSerialized: String,
+    val voteAverage: Double?,
+    val detailsHydrated: Boolean,
+    val updatedAtEpochMs: Long,
+    val imdbId: String = "",
+    val originalLanguage: String = "",
+    val popularity: Double = 0.0,
+    val imdbRating: String = "",
+    val rottenTomatoesScore: String = "",
+    val metacriticScore: String = "",
+    val externalRatingsHydrated: Boolean = false,
+)
+
+@Entity(tableName = "cached_artists")
+data class CachedArtistEntity(
+    @PrimaryKey val artistId: String,
+    val name: String,
+    val primaryRole: String,
+    val biography: String,
+    val creditsSerialized: String,
+    val profileImageUrl: String,
+    val detailsHydrated: Boolean,
+    val updatedAtEpochMs: Long,
+)
+
+private const val LIST_SEP = "\u001F"
+
+fun CachedMediaEntity.toDomain(): com.example.data.model.MediaEntry =
+    com.example.data.model.MediaEntry(
+        id = mediaId,
+        title = title,
+        mediaType = com.example.data.model.MediaType.fromLabel(mediaType),
+        platform = platform,
+        releaseYear = releaseYear,
+        durationLabel = durationLabel,
+        genres = genresSerialized.split(LIST_SEP).filter { it.isNotBlank() },
+        director = director,
+        castIds = castIdsSerialized.split(LIST_SEP).filter { it.isNotBlank() },
+        synopsis = synopsis,
+        moodTags = moodTagsSerialized.split(LIST_SEP).filter { it.isNotBlank() },
+        posterUrl = posterUrl,
+        backdropUrl = backdropUrl,
+        editorialSubtitle = editorialSubtitle,
+        similarIds = similarIdsSerialized.split(LIST_SEP).filter { it.isNotBlank() },
+        voteAverage = voteAverage,
+        detailsHydrated = detailsHydrated,
+        imdbId = imdbId,
+        originalLanguage = originalLanguage,
+        popularity = popularity,
+        imdbRating = imdbRating,
+        rottenTomatoesScore = rottenTomatoesScore,
+        metacriticScore = metacriticScore,
+        externalRatingsHydrated = externalRatingsHydrated,
+    )
+
+fun com.example.data.model.MediaEntry.toCachedEntity(): CachedMediaEntity =
+    CachedMediaEntity(
+        mediaId = id,
+        title = title,
+        mediaType = mediaType.label,
+        platform = platform,
+        releaseYear = releaseYear,
+        durationLabel = durationLabel,
+        genresSerialized = genres.joinToString(LIST_SEP),
+        director = director,
+        castIdsSerialized = castIds.joinToString(LIST_SEP),
+        synopsis = synopsis,
+        moodTagsSerialized = moodTags.joinToString(LIST_SEP),
+        posterUrl = posterUrl,
+        backdropUrl = backdropUrl,
+        editorialSubtitle = editorialSubtitle,
+        similarIdsSerialized = similarIds.joinToString(LIST_SEP),
+        voteAverage = voteAverage,
+        detailsHydrated = detailsHydrated,
+        updatedAtEpochMs = System.currentTimeMillis(),
+        imdbId = imdbId,
+        originalLanguage = originalLanguage,
+        popularity = popularity,
+        imdbRating = imdbRating,
+        rottenTomatoesScore = rottenTomatoesScore,
+        metacriticScore = metacriticScore,
+        externalRatingsHydrated = externalRatingsHydrated,
+    )
+
+fun CachedArtistEntity.toDomain(): com.example.data.model.ArtistProfile =
+    com.example.data.model.ArtistProfile(
+        id = artistId,
+        name = name,
+        primaryRole = primaryRole,
+        biography = biography,
+        credits = creditsSerialized.split(LIST_SEP).filter { it.isNotBlank() },
+        profileImageUrl = profileImageUrl,
+        detailsHydrated = detailsHydrated,
+    )
+
+fun com.example.data.model.ArtistProfile.toCachedEntity(): CachedArtistEntity =
+    CachedArtistEntity(
+        artistId = id,
+        name = name,
+        primaryRole = primaryRole,
+        biography = biography,
+        creditsSerialized = credits.joinToString(LIST_SEP),
+        profileImageUrl = profileImageUrl,
+        detailsHydrated = detailsHydrated,
+        updatedAtEpochMs = System.currentTimeMillis(),
+    )
+
+fun DiscussionEntity.toDomain(): com.example.data.model.DiscussionThread =
+    com.example.data.model.DiscussionThread(
+        id = id,
+        mediaId = mediaId,
+        mediaType = com.example.data.model.MediaType.fromLabel(mediaType),
+        title = title,
+        body = body,
+        authorName = authorName,
+        hasSpoiler = hasSpoiler,
+        upvoteCount = upvoteCount,
+        upvotedByUser = upvotedByUser,
+        replyCount = replyCount,
+        createdAtEpochMs = createdAtEpochMs,
+        isSeeded = isSeeded,
+        mediaTitle = mediaTitle,
+        authorId = authorId.ifBlank { userId },
+        authorHandle = authorHandle,
+        authorAvatar = authorAvatar,
+        mediaAttachmentType = PostMediaType.fromName(mediaAttachmentType),
+        mediaAttachmentUrl = mediaAttachmentUrl,
+    )

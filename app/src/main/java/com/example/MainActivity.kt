@@ -1,0 +1,629 @@
+package com.example
+
+import android.app.Activity
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.local.MonologDatabase
+import com.example.data.model.MonologThemeMode
+import com.example.data.model.PublicUserProfile
+import com.example.data.model.ViewMode
+import com.example.data.remote.AiSearchRepository
+import com.example.data.remote.AppUpdateUiState
+import com.example.data.remote.CatalogRepository
+import com.example.data.remote.MonologAppUpdateController
+import com.example.data.remote.MonologSyncRepository
+import com.example.data.remote.PortabilityService
+import com.example.data.remote.authStateFlow
+import com.example.data.remote.configureAppCheck
+import com.example.data.remote.signOut
+import com.example.ui.components.ArtistProfileSheet
+import com.example.ui.components.AuthScreen
+import com.example.ui.components.HairlineBadge
+import com.example.ui.components.PublicCollectionDetailSheet
+import com.example.ui.components.PublicProfileSheet
+import com.example.ui.components.TitleDetailSheet
+import com.example.ui.screens.AiSearchScreen
+import com.example.ui.screens.DiscussionScreen
+import com.example.ui.screens.ExploreScreen
+import com.example.ui.screens.FoldersScreen
+import com.example.ui.screens.MoreScreen
+import com.example.ui.theme.LocalMonologColors
+import com.example.ui.theme.MonologTheme
+import com.example.ui.viewmodel.MainTab
+import com.example.ui.viewmodel.MonologViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
+        enableEdgeToEdge()
+
+        setContent {
+            val authUser by Firebase.auth.authStateFlow()
+                .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+
+            val user = authUser
+            if (user == null) {
+                MonologTheme(themeMode = MonologThemeMode.DARK) {
+                    AuthScreen(onAuthSuccess = {})
+                }
+            } else {
+                key(user.uid) {
+                    val appContext = LocalContext.current.applicationContext
+                    val viewModel: MonologViewModel = viewModel(
+                        key = user.uid,
+                        factory = viewModelFactory {
+                            initializer {
+                                val db = MonologDatabase.getInstance(appContext)
+                                val syncRepo = MonologSyncRepository(appContext, user.uid)
+                                val catalogRepo = CatalogRepository(db.monologDao())
+                                MonologViewModel(
+                                    syncRepository = syncRepo,
+                                    catalogRepository = catalogRepo,
+                                    aiRepository = AiSearchRepository(),
+                                    portabilityService = PortabilityService(),
+                                    currentUserId = user.uid,
+                                )
+                            }
+                        },
+                    )
+                    MonologAppShell(viewModel = viewModel)
+                }
+            }
+        }
+    }
+}
+
+private data class NavTabItem(
+    val tab: MainTab,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val testTag: String,
+)
+
+private val NAV_TABS = listOf(
+    NavTabItem(MainTab.EXPLORE, Icons.Filled.Explore, Icons.Outlined.Explore, "nav_explore"),
+    NavTabItem(MainTab.FOLDERS, Icons.Filled.Folder, Icons.Outlined.Folder, "nav_folders"),
+    NavTabItem(MainTab.AI_SEARCH, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_ai_search"),
+    NavTabItem(MainTab.DISCUSSION, Icons.Filled.Forum, Icons.Outlined.Forum, "nav_discussion"),
+    NavTabItem(MainTab.MORE, Icons.Filled.Tune, Icons.Outlined.Tune, "nav_more"),
+)
+
+@Composable
+private fun MonologAppShell(viewModel: MonologViewModel) {
+    val prefs by viewModel.preferences.collectAsStateWithLifecycle()
+    val cachedMedia by viewModel.cachedMedia.collectAsStateWithLifecycle()
+    val mediaById by viewModel.mediaById.collectAsStateWithLifecycle()
+    val cachedArtists by viewModel.cachedArtists.collectAsStateWithLifecycle()
+    val artistById by viewModel.artistById.collectAsStateWithLifecycle()
+    val mediaStates by viewModel.mediaStates.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val discussions by viewModel.discussions.collectAsStateWithLifecycle()
+    val comments by viewModel.comments.collectAsStateWithLifecycle()
+    val snapshots by viewModel.snapshots.collectAsStateWithLifecycle()
+    val pendingSyncCount by viewModel.pendingSyncCount.collectAsStateWithLifecycle()
+    val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
+
+    val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
+    val exploreSectionTab by viewModel.exploreSectionTab.collectAsStateWithLifecycle()
+    val showBannerCarousel by viewModel.showBannerCarousel.collectAsStateWithLifecycle()
+    val reviewsSearchQuery by viewModel.reviewsSearchQuery.collectAsStateWithLifecycle()
+    val exploreFilter by viewModel.exploreFilter.collectAsStateWithLifecycle()
+    val filteredCatalog by viewModel.filteredCatalog.collectAsStateWithLifecycle()
+    val isExploreLoading by viewModel.isExploreLoading.collectAsStateWithLifecycle()
+    val isExploreLoadingMore by viewModel.isExploreLoadingMore.collectAsStateWithLifecycle()
+    val canLoadMoreExplore by viewModel.canLoadMoreExplore.collectAsStateWithLifecycle()
+    val exploreNotice by viewModel.exploreNotice.collectAsStateWithLifecycle()
+    val aiFilter by viewModel.aiFilter.collectAsStateWithLifecycle()
+    val aiQuery by viewModel.aiQuery.collectAsStateWithLifecycle()
+    val aiSearchState by viewModel.aiSearchState.collectAsStateWithLifecycle()
+
+    val publicProfiles by viewModel.publicProfiles.collectAsStateWithLifecycle()
+    val publicCollections by viewModel.publicCollections.collectAsStateWithLifecycle()
+    val publicReviews by viewModel.publicReviews.collectAsStateWithLifecycle()
+
+    val discussionQuery by viewModel.discussionQuery.collectAsStateWithLifecycle()
+    val discussionMediaType by viewModel.discussionMediaType.collectAsStateWithLifecycle()
+    val discussionSort by viewModel.discussionSort.collectAsStateWithLifecycle()
+    val selectedDiscussionId by viewModel.selectedDiscussionId.collectAsStateWithLifecycle()
+    val activeDiscussionComments by viewModel.activeDiscussionComments.collectAsStateWithLifecycle()
+    val discussionPickerResults by viewModel.discussionPickerResults.collectAsStateWithLifecycle()
+    val giphySearchResults by viewModel.giphySearchResults.collectAsStateWithLifecycle()
+    val isSearchingGiphy by viewModel.isSearchingGiphy.collectAsStateWithLifecycle()
+
+    val selectedMediaId by viewModel.selectedMediaId.collectAsStateWithLifecycle()
+    val selectedArtistId by viewModel.selectedArtistId.collectAsStateWithLifecycle()
+    val selectedPublicProfileId by viewModel.selectedPublicProfileId.collectAsStateWithLifecycle()
+    val selectedPublicCollection by viewModel.selectedPublicCollection.collectAsStateWithLifecycle()
+    val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
+    val importPreview by viewModel.importPreview.collectAsStateWithLifecycle()
+    val jsonImportPreview by viewModel.jsonImportPreview.collectAsStateWithLifecycle()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val updateController = remember(context) { MonologAppUpdateController(context) }
+    val appUpdateState by updateController.state.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+
+    val updateFlowLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        if (result.resultCode != Activity.RESULT_OK) {
+            updateController.onActivityResultCancelled()
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, updateController) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                updateController.checkForUpdates(
+                    silent = true,
+                    resumedLauncher = updateFlowLauncher,
+                )
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            updateController.dispose()
+        }
+    }
+
+    LaunchedEffect(statusBanner) {
+        val msg = statusBanner ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        viewModel.dismissBanner()
+    }
+
+    LaunchedEffect(appUpdateState) {
+        if (appUpdateState is AppUpdateUiState.Downloaded) {
+            val res = snackbarHostState.showSnackbar(
+                message = "MONOLOG update downloaded and ready.",
+                actionLabel = "Restart",
+                duration = SnackbarDuration.Long,
+            )
+            if (res == SnackbarResult.ActionPerformed) {
+                updateController.completeUpdate()
+            }
+        }
+    }
+
+    MonologTheme(
+        themeMode = prefs.themeMode,
+        fontScale = prefs.fontScale,
+        reduceMotion = prefs.reduceMotion,
+    ) {
+        val ext = LocalMonologColors.current
+
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useNavigationRail = maxWidth >= 600.dp
+
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                contentWindowInsets = WindowInsets.safeDrawing,
+                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                bottomBar = {
+                    if (!useNavigationRail) {
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp,
+                        ) {
+                            NAV_TABS.forEach { item ->
+                                val selected = selectedTab == item.tab
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { viewModel.selectTab(item.tab) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                            contentDescription = item.tab.label,
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = item.tab.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                        indicatorColor = MaterialTheme.colorScheme.primary,
+                                        unselectedIconColor = ext.mutedText,
+                                        unselectedTextColor = ext.mutedText,
+                                    ),
+                                    modifier = Modifier.testTag(item.testTag),
+                                )
+                            }
+                        }
+                    }
+                },
+            ) { innerPadding ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                ) {
+                    if (useNavigationRail) {
+                        NavigationRail(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            header = {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                HairlineBadge(text = "MONOLOG", filled = true)
+                            },
+                            modifier = Modifier.fillMaxHeight(),
+                        ) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            NAV_TABS.forEach { item ->
+                                val selected = selectedTab == item.tab
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = { viewModel.selectTab(item.tab) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                            contentDescription = item.tab.label,
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = item.tab.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                        )
+                                    },
+                                    colors = NavigationRailItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                        indicatorColor = MaterialTheme.colorScheme.primary,
+                                        unselectedIconColor = ext.mutedText,
+                                        unselectedTextColor = ext.mutedText,
+                                    ),
+                                    modifier = Modifier.testTag(item.testTag),
+                                )
+                            }
+                        }
+                        VerticalDivider(color = ext.hairlineBorder)
+                    }
+
+                    Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                        when (selectedTab) {
+                            MainTab.EXPLORE -> ExploreScreen(
+                                entries = filteredCatalog,
+                                filter = exploreFilter,
+                                mediaStates = mediaStates,
+                                playlists = playlists,
+                                prefs = prefs,
+                                isLoading = isExploreLoading,
+                                isLoadingMore = isExploreLoadingMore,
+                                canLoadMore = canLoadMoreExplore,
+                                noticeMessage = exploreNotice,
+                                sectionTab = exploreSectionTab,
+                                showBannerCarousel = showBannerCarousel,
+                                publicCollections = publicCollections,
+                                publicReviews = publicReviews,
+                                reviewsSearchQuery = reviewsSearchQuery,
+                                mediaById = mediaById,
+                                onSelectSectionTab = viewModel::selectExploreSectionTab,
+                                onToggleBannerCarousel = viewModel::toggleBannerCarousel,
+                                onReviewsSearchQueryChange = viewModel::setReviewsSearchQuery,
+                                onOpenPublicProfile = { viewModel.openPublicProfile(it) },
+                                onOpenPublicCollection = { viewModel.openPublicCollection(it) },
+                                onUpdateFilter = viewModel::updateExploreFilter,
+                                onResetFilters = viewModel::resetExploreFilters,
+                                onLoadMore = viewModel::loadNextExplorePage,
+                                onRefresh = { viewModel.refreshExploreFeed(debounce = false) },
+                                onToggleViewMode = {
+                                    viewModel.updatePreferences { p ->
+                                        p.copy(viewMode = if (p.viewMode == ViewMode.GRID) ViewMode.ROWS else ViewMode.GRID)
+                                    }
+                                },
+                                onOpenDetail = { viewModel.openMediaDetail(it) },
+                                onStatusChange = viewModel::setMediaStatus,
+                                onTogglePlaylist = viewModel::toggleMediaInPlaylist,
+                            )
+
+                            MainTab.FOLDERS -> FoldersScreen(
+                                catalog = cachedMedia,
+                                artists = cachedArtists,
+                                mediaStates = mediaStates,
+                                playlists = playlists,
+                                prefs = prefs,
+                                onCreatePlaylist = { name, isPublic, desc ->
+                                    viewModel.createPlaylist(name, null, isPublic, desc)
+                                },
+                                onUpdatePlaylistDetails = viewModel::updatePlaylistDetails,
+                                onTogglePlaylistVisibility = viewModel::togglePlaylistVisibility,
+                                onDeletePlaylist = viewModel::deletePlaylist,
+                                onUpdatePlaylistSort = viewModel::updatePlaylistSortMode,
+                                onMovePlaylistItem = viewModel::movePlaylistItem,
+                                onTogglePlaylistMedia = viewModel::toggleMediaInPlaylist,
+                                onStatusChange = viewModel::setMediaStatus,
+                                onOpenDetail = { viewModel.openMediaDetail(it) },
+                                onOpenArtist = { viewModel.openArtistProfile(it) },
+                            )
+
+                            MainTab.AI_SEARCH -> AiSearchScreen(
+                                query = aiQuery,
+                                filter = aiFilter,
+                                uiState = aiSearchState,
+                                mediaStates = mediaStates,
+                                prefs = prefs,
+                                onQueryChange = viewModel::setAiQuery,
+                                onRunSearch = viewModel::runAiStorySearch,
+                                onUpdateFilter = viewModel::updateAiFilter,
+                                onResetFilters = viewModel::resetAiFilters,
+                                onOpenDetail = { viewModel.openMediaDetail(it) },
+                            )
+
+                            MainTab.DISCUSSION -> DiscussionScreen(
+                                currentUserId = viewModel.currentUserId,
+                                catalog = cachedMedia,
+                                mediaById = mediaById,
+                                pickerResults = discussionPickerResults,
+                                discussions = discussions,
+                                activeThreadComments = activeDiscussionComments,
+                                query = discussionQuery,
+                                selectedMediaType = discussionMediaType,
+                                sortMode = discussionSort,
+                                selectedThreadId = selectedDiscussionId,
+                                prefs = prefs,
+                                isGiphyConfigured = viewModel.isGiphyConfigured,
+                                giphyResults = giphySearchResults,
+                                isSearchingGiphy = isSearchingGiphy,
+                                onQueryChange = viewModel::setDiscussionQuery,
+                                onMediaTypeChange = viewModel::setDiscussionMediaType,
+                                onSortChange = viewModel::setDiscussionSort,
+                                onSelectThread = viewModel::openDiscussionThread,
+                                onSearchTitlesForPicker = viewModel::searchTitlesForDiscussionPicker,
+                                onCreateDiscussion = viewModel::createDiscussion,
+                                onDeletePost = viewModel::deleteDiscussionPost,
+                                onToggleUpvote = viewModel::toggleDiscussionUpvote,
+                                onAddReply = viewModel::addComment,
+                                onToggleCommentLike = viewModel::toggleCommentLike,
+                                onSearchGifs = viewModel::searchGifs,
+                                onClearGifs = viewModel::clearGiphyResults,
+                                onOpenMediaDetail = { viewModel.openMediaDetail(it) },
+                                onOpenPublicProfile = { viewModel.openPublicProfile(it) },
+                            )
+
+                            MainTab.MORE -> MoreScreen(
+                                prefs = prefs,
+                                catalog = cachedMedia,
+                                mediaStates = mediaStates,
+                                playlists = playlists,
+                                discussions = discussions,
+                                comments = comments,
+                                snapshots = snapshots,
+                                pendingSyncCount = pendingSyncCount,
+                                isSyncing = isSyncing,
+                                importPreview = importPreview,
+                                jsonImportPreview = jsonImportPreview,
+                                onUpdatePreferences = viewModel::updatePreferences,
+                                onManualSync = viewModel::triggerManualSync,
+                                onCreateSnapshot = viewModel::createSnapshot,
+                                onRestoreSnapshot = viewModel::restoreSnapshot,
+                                onDeleteSnapshot = viewModel::deleteSnapshot,
+                                onBuildFullJson = viewModel::buildFullJsonExport,
+                                onBuildFullCsv = viewModel::buildFullCsvExport,
+                                onBuildAddonExport = viewModel::buildAddonExport,
+                                onPreviewJsonImport = viewModel::previewJsonImport,
+                                onConfirmJsonImport = viewModel::confirmJsonImport,
+                                onDismissJsonImport = viewModel::dismissJsonImportPreview,
+                                onPreviewAddonImport = viewModel::previewAddonImport,
+                                onLookupAniListUsername = viewModel::lookupAniListPublicList,
+                                onConfirmAddonImport = viewModel::confirmAddonImport,
+                                onDismissAddonImport = viewModel::dismissAddonImportPreview,
+                                onClearLocalCache = viewModel::clearLocalCatalogCache,
+                                onSignOut = {
+                                    signOut(credentialManager = credentialManager, scope = scope)
+                                },
+                                onOpenMediaDetail = { viewModel.openMediaDetail(it) },
+                                onUpdateProfileLook = viewModel::updateProfileLook,
+                                onOpenMyPublicProfile = { viewModel.openPublicProfile(viewModel.currentUserId) },
+                                appUpdateState = appUpdateState,
+                                onCheckForUpdates = {
+                                    updateController.checkForUpdates(
+                                        silent = false,
+                                        resumedLauncher = updateFlowLauncher,
+                                    )
+                                },
+                                onStartUpdate = { available ->
+                                    updateController.startUpdate(updateFlowLauncher, available)
+                                },
+                                onCompleteUpdate = { updateController.completeUpdate() },
+                                onOpenPlayStore = { updateController.openPlayStoreListing(context) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Global Title Detail Modal Bottom Sheet
+            val activeMedia = selectedMediaId?.let { mediaById[it] }
+            if (activeMedia != null) {
+                TitleDetailSheet(
+                    entry = activeMedia,
+                    mediaById = mediaById,
+                    artistById = artistById,
+                    state = mediaStates[activeMedia.id],
+                    playlists = playlists,
+                    communityReviews = publicReviews,
+                    isOmdbConfigured = viewModel.isOmdbConfigured,
+                    grayscaleArtwork = prefs.grayscaleArtwork,
+                    onDismiss = { viewModel.openMediaDetail(null) },
+                    onStatusSelected = { status -> viewModel.setMediaStatus(activeMedia.id, status) },
+                    onTogglePlaylist = { pl -> viewModel.toggleMediaInPlaylist(pl, activeMedia.id) },
+                    onCreatePlaylistWithMedia = { name -> viewModel.createPlaylist(name, activeMedia.id) },
+                    onSaveReview = { rating, review -> viewModel.setMediaRatingAndReview(activeMedia.id, rating, review) },
+                    onDeleteReview = { viewModel.deleteMediaReview(activeMedia.id) },
+                    onOpenArtist = { artistId ->
+                        viewModel.openArtistProfile(artistId)
+                    },
+                    onOpenPublicProfile = { uid ->
+                        viewModel.openMediaDetail(null)
+                        viewModel.openPublicProfile(uid)
+                    },
+                    onSelectSimilar = { nextId -> viewModel.openMediaDetail(nextId) },
+                )
+            }
+
+            // Global Artist Profile Modal Bottom Sheet
+            val activeArtist = selectedArtistId?.let { artistById[it] }
+            if (activeArtist != null) {
+                ArtistProfileSheet(
+                    artist = activeArtist,
+                    mediaById = mediaById,
+                    mediaStates = mediaStates,
+                    grayscaleArtwork = prefs.grayscaleArtwork,
+                    onDismiss = { viewModel.openArtistProfile(null) },
+                    onSelectMedia = { mediaId ->
+                        viewModel.openArtistProfile(null)
+                        viewModel.openMediaDetail(mediaId)
+                    },
+                )
+            }
+
+            // Global Public User Profile Modal Bottom Sheet
+            val activePublicProfileId = selectedPublicProfileId
+            if (activePublicProfileId != null) {
+                val resolvedProfile = remember(activePublicProfileId, publicProfiles, prefs, playlists, mediaStates) {
+                    publicProfiles.firstOrNull { it.userId == activePublicProfileId }
+                        ?: if (activePublicProfileId == viewModel.currentUserId) {
+                            PublicUserProfile(
+                                userId = viewModel.currentUserId,
+                                displayName = prefs.displayName,
+                                handle = prefs.handle,
+                                bio = prefs.bio,
+                                favoriteMedium = prefs.favoriteMedium,
+                                avatarDataOrUrl = prefs.avatarDataOrUrl,
+                                bannerDataOrUrl = prefs.bannerDataOrUrl,
+                                profileFrameStyle = prefs.profileFrameStyle,
+                                publicCollectionCount = playlists.count { it.isPublic },
+                                reviewCount = mediaStates.values.count { it.reviewText.isNotBlank() },
+                            )
+                        } else {
+                            PublicUserProfile(
+                                userId = activePublicProfileId,
+                                displayName = "Archivist",
+                                handle = "@monolog",
+                            )
+                        }
+                }
+                val profileCollections = remember(publicCollections, playlists, activePublicProfileId) {
+                    val remote = publicCollections.filter { it.ownerId == activePublicProfileId }
+                    if (activePublicProfileId == viewModel.currentUserId && remote.isEmpty()) {
+                        playlists.filter { it.isPublic }
+                    } else {
+                        remote
+                    }
+                }
+                val profileReviews = remember(publicReviews, activePublicProfileId) {
+                    publicReviews.filter { it.userId == activePublicProfileId }
+                }
+                PublicProfileSheet(
+                    profile = resolvedProfile,
+                    collections = profileCollections,
+                    reviews = profileReviews,
+                    mediaById = mediaById,
+                    grayscaleArtwork = prefs.grayscaleArtwork,
+                    onDismiss = { viewModel.openPublicProfile(null) },
+                    onOpenCollection = { col ->
+                        viewModel.openPublicProfile(null)
+                        viewModel.openPublicCollection(col)
+                    },
+                    onOpenMedia = { mediaId ->
+                        viewModel.openPublicProfile(null)
+                        viewModel.openMediaDetail(mediaId)
+                    },
+                )
+            }
+
+            // Global Public Collection Detail Modal Bottom Sheet
+            val activeCollection = selectedPublicCollection
+            if (activeCollection != null) {
+                PublicCollectionDetailSheet(
+                    collection = activeCollection,
+                    mediaById = mediaById,
+                    grayscaleArtwork = prefs.grayscaleArtwork,
+                    onDismiss = { viewModel.openPublicCollection(null) },
+                    onOpenProfile = { uid ->
+                        viewModel.openPublicCollection(null)
+                        viewModel.openPublicProfile(uid)
+                    },
+                    onOpenMedia = { mediaId ->
+                        viewModel.openPublicCollection(null)
+                        viewModel.openMediaDetail(mediaId)
+                    },
+                )
+            }
+        }
+    }
+}

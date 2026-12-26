@@ -1,0 +1,141 @@
+{
+  "entities": {
+    "UserProfileAndPrefs": {
+      "title": "UserProfileAndPrefs",
+      "description": "User profile metadata and MONOLOG display, accessibility, privacy, and AI search preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated Firebase UID" },
+        "displayName": { "type": "string", "description": "Display name" },
+        "handle": { "type": "string", "description": "User handle" },
+        "bio": { "type": "string", "description": "Short editorial bio" },
+        "favoriteMedium": { "type": "string", "enum": ["All", "Movie", "TV Show", "Anime"] },
+        "theme": { "type": "string", "enum": ["DARK", "LIGHT", "OLED", "LAVENDER", "DUSK_LAVENDER", "BEIGE", "SAGE", "TERRACOTTA"] },
+        "viewMode": { "type": "string", "enum": ["GRID", "ROWS"] },
+        "grayscaleArtwork": { "type": "boolean" },
+        "compactDensity": { "type": "boolean" },
+        "defaultSort": { "type": "string" },
+        "reduceMotion": { "type": "boolean" },
+        "fontScale": { "type": "number" },
+        "blurSpoilers": { "type": "boolean" },
+        "hideRatingsOnCards": { "type": "boolean" },
+        "aiMatchThreshold": { "type": "integer" },
+        "aiIncludePlanToWatch": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["userId", "displayName", "handle", "bio", "favoriteMedium", "theme", "viewMode", "grayscaleArtwork", "compactDensity", "defaultSort", "reduceMotion", "fontScale", "blurSpoilers", "hideRatingsOnCards", "aiMatchThreshold", "aiIncludePlanToWatch", "createdAt", "updatedAt"]
+    },
+    "UserMediaState": {
+      "title": "UserMediaState",
+      "description": "Per-title tracking state enforcing 1-to-1 status tag, optional 1-10 rating, and personal review.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "mediaId": { "type": "string" },
+        "statusTag": { "type": "string", "enum": ["Watching", "Finished", "On Hold", "Dropped", "Plan to Watch"] },
+        "rating": { "type": "integer" },
+        "reviewText": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "mediaId", "createdAt", "updatedAt"]
+    },
+    "PlaylistCollection": {
+      "title": "PlaylistCollection",
+      "description": "User-defined custom playlist supporting mixed media types and custom ordering.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "sortMode": { "type": "string", "enum": ["CUSTOM", "MEDIA_TYPE", "GENRE_PLATFORM", "CREATOR", "YEAR", "RATING"] },
+        "mediaIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "sortMode", "mediaIds", "createdAt", "updatedAt"]
+    },
+    "LibrarySnapshot": {
+      "title": "LibrarySnapshot",
+      "description": "Timestamped backup snapshot of user library state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "label": { "type": "string" },
+        "payloadJson": { "type": "string" },
+        "itemCount": { "type": "integer" },
+        "playlistCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "label", "payloadJson", "itemCount", "playlistCount", "createdAt"]
+    },
+    "DiscussionThread": {
+      "title": "DiscussionThread",
+      "description": "Title-linked discussion thread with upvote tracking and spoiler flag.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "mediaId": { "type": "string" },
+        "mediaType": { "type": "string", "enum": ["Movie", "TV Show", "Anime"] },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "authorName": { "type": "string" },
+        "hasSpoiler": { "type": "boolean" },
+        "upvoteCount": { "type": "integer" },
+        "upvotedByUser": { "type": "boolean" },
+        "replyCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "mediaId", "mediaType", "title", "body", "authorName", "hasSpoiler", "upvoteCount", "upvotedByUser", "replyCount", "createdAt", "updatedAt"]
+    },
+    "DiscussionComment": {
+      "title": "DiscussionComment",
+      "description": "Nested comment/reply inside a discussion thread or title detail page.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "mediaId": { "type": "string" },
+        "parentCommentId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "body": { "type": "string" },
+        "hasSpoiler": { "type": "boolean" },
+        "likeCount": { "type": "integer" },
+        "likedByUser": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "mediaId", "authorName", "body", "hasSpoiler", "likeCount", "likedByUser", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfileAndPrefs" },
+      "description": "Authenticated user profile and app preferences."
+    },
+    "/users/{userId}/mediaStates/{mediaId}": {
+      "schema": { "$ref": "#/entities/UserMediaState" },
+      "description": "Per-user tracking status, 1-10 rating, and review for a catalog title."
+    },
+    "/users/{userId}/playlists/{playlistId}": {
+      "schema": { "$ref": "#/entities/PlaylistCollection" },
+      "description": "Per-user custom playlists."
+    },
+    "/users/{userId}/snapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/LibrarySnapshot" },
+      "description": "Per-user backup snapshots."
+    },
+    "/users/{userId}/discussions/{discussionId}": {
+      "schema": { "$ref": "#/entities/DiscussionThread" },
+      "description": "Per-user discussion threads and synced curated thread state."
+    },
+    "/users/{userId}/discussions/{discussionId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/DiscussionComment" },
+      "description": "Inline nested comments inside a discussion thread."
+    },
+    "/users/{userId}/titleComments/{commentId}": {
+      "schema": { "$ref": "#/entities/DiscussionComment" },
+      "description": "Inline nested comments directly on a title detail view."
+    }
+  }
+}
