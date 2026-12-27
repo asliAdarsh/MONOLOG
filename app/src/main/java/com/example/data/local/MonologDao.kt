@@ -57,6 +57,18 @@ interface MonologDao {
     @Query("DELETE FROM saved_collections WHERE userId = :userId")
     suspend fun clearSavedCollections(userId: String)
 
+    @Query("SELECT * FROM search_history WHERE userId = :userId ORDER BY searchedAtEpochMs DESC LIMIT 100")
+    fun observeSearchHistory(userId: String): Flow<List<SearchHistoryEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSearchHistory(entity: SearchHistoryEntity)
+
+    @Query("DELETE FROM search_history WHERE userId = :userId AND category = :category AND query = :query")
+    suspend fun deleteSearchHistory(userId: String, category: String, query: String)
+
+    @Query("DELETE FROM search_history WHERE userId = :userId AND category = :category")
+    suspend fun clearSearchHistory(userId: String, category: String)
+
     @Query("SELECT * FROM discussions WHERE userId = :userId ORDER BY createdAtEpochMs DESC")
     fun observeDiscussions(userId: String): Flow<List<DiscussionEntity>>
 

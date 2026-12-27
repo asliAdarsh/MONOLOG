@@ -240,6 +240,10 @@ class MonologViewModel(
     private val _isUnifiedSearching = MutableStateFlow(false)
     val isUnifiedSearching: StateFlow<Boolean> = _isUnifiedSearching.asStateFlow()
 
+    private val _searchHistoryByCategory = MutableStateFlow<Map<SearchCategoryTab, List<String>>>(emptyMap())
+    val searchHistoryByCategory: StateFlow<Map<SearchCategoryTab, List<String>>> =
+        _searchHistoryByCategory.asStateFlow()
+
     // BYOK AI state
     private val _fallbackConfiguredProviders = MutableStateFlow<Set<ByokProvider>>(emptySet())
     val configuredByokProviders: StateFlow<Set<ByokProvider>> =
@@ -381,6 +385,14 @@ class MonologViewModel(
                         syncRepository.applyRemotePlaylists(remote)
                         catalogRepository.hydrateMissingIds(remote.flatMap { it.mediaIds }, offlineMode = false)
                     }
+                }
+            }
+            .launchIn(viewModelScope)
+
+        syncRepository.observeSearchHistory()
+            .onEach { history ->
+                _searchHistoryByCategory.value = SearchCategoryTab.entries.associateWith { tab ->
+                    history.filter { it.category == tab.name }.map { it.query }
                 }
             }
             .launchIn(viewModelScope)
@@ -591,23 +603,42 @@ class MonologViewModel(
             _isUnifiedSearching.value = false
             return
         }
+        val searchCategory = _searchCategoryTab.value
         unifiedSearchJob = viewModelScope.launch {
             if (debounce) delay(320L)
             _isUnifiedSearching.value = true
             val offline = preferences.value.offlineModeEnabled
-            coroutineScope {
-                val filmsDef = async { catalogRepository.searchAcrossAllSources(q, offline) }
-                val peopleDef = async {
-                    catalogRepository.searchPeopleAcrossSources(
-                        query = q,
-                        directorsOnly = _searchCategoryTab.value == SearchCategoryTab.DIRECTORS,
-                        offlineMode = offline,
-                    )
+            try {
+                coroutineScope {
+                    val filmsDef = async { catalogRepository.searchAcrossAllSources(q, offline) }
+                    val peopleDef = async {
+                        catalogRepository.searchPeopleAcrossSources(
+                            query = q,
+                            directorsOnly = searchCategory == SearchCategoryTab.DIRECTORS,
+                            offlineMode = offline,
+                        )
+                    }
+                    _unifiedFilmResults.value = filmsDef.await()
+                    _unifiedPeopleResults.value = peopleDef.await()
                 }
-                _unifiedFilmResults.value = filmsDef.await()
-                _unifiedPeopleResults.value = peopleDef.await()
+                if (q.length >= 2) {
+                    syncRepository.recordSearchHistory(searchCategory.name, q)
+                }
+            } finally {
+                _isUnifiedSearching.value = false
             }
-            _isUnifiedSearching.value = false
+        }
+    }
+
+    fun removeSearchHistory(category: SearchCategoryTab, query: String) {
+        viewModelScope.launch {
+            syncRepository.removeSearchHistory(category.name, query)
+        }
+    }
+
+    fun clearSearchHistory(category: SearchCategoryTab) {
+        viewModelScope.launch {
+            syncRepository.clearSearchHistory(category.name)
         }
     }
 

@@ -14,6 +14,14 @@ data class MediaStateEntity(
     val updatedAtEpochMs: Long,
 )
 
+@Entity(tableName = "search_history", primaryKeys = ["userId", "category", "query"])
+data class SearchHistoryEntity(
+    val userId: String,
+    val category: String,
+    val query: String,
+    val searchedAtEpochMs: Long,
+)
+
 @Entity(tableName = "playlists")
 data class PlaylistEntity(
     @PrimaryKey val id: String,
