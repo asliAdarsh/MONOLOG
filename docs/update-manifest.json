@@ -1,6 +1,6 @@
 {
-  "versionCode": 2,
-  "versionName": "1.0.1",
-  "apkUrl": "https://github.com/asliAdarsh/MONOLOG/releases/download/v1.0.1/monolog.apk",
-  "notes": "Save and share public collections, collection filters, search media-type filters, profile Posts tab, post deletion confirmation, and bug fixes."
+  "versionCode": 3,
+  "versionName": "1.1.1",
+  "apkUrl": "https://github.com/asliAdarsh/MONOLOG/releases/download/v1.1.1/monolog.apk",
+  "notes": "Swipe tab navigation, Explore category carousels, per-category search history, email verification & password recovery, transactional collection saves, Add to Collection picker, collection page tools, username update fix, and unified delete confirmations."
 }
