@@ -1112,9 +1112,15 @@ class MonologSyncRepository(
             }
             val newRef = db.collection("usernames").document(newKey)
             db.runTransaction { tx ->
+                // Firestore transactions require all reads before any writes.
                 val existing = tx.get(newRef)
                 if (existing.exists() && existing.getString("userId") != uid) {
                     throw IllegalStateException("@$newKey is already taken.")
+                }
+                val prevSnapshot = if (prevKey != null && isValidHandleKey(prevKey)) {
+                    tx.get(db.collection("usernames").document(prevKey))
+                } else {
+                    null
                 }
                 tx.set(
                     newRef,
@@ -1125,12 +1131,8 @@ class MonologSyncRepository(
                         "updatedAt" to FieldValue.serverTimestamp(),
                     ),
                 )
-                if (prevKey != null && isValidHandleKey(prevKey)) {
-                    val prevRef = db.collection("usernames").document(prevKey)
-                    val prevSnap = tx.get(prevRef)
-                    if (prevSnap.exists() && prevSnap.getString("userId") == uid) {
-                        tx.delete(prevRef)
-                    }
+                if (prevSnapshot != null && prevSnapshot.exists() && prevSnapshot.getString("userId") == uid) {
+                    tx.delete(db.collection("usernames").document(prevKey!!))
                 }
             }.await()
             Result.success("@$newKey")
