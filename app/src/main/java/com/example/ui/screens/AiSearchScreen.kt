@@ -133,6 +133,7 @@ fun AiSearchScreen(
     onUpdateFilter: ((ExploreFilterState) -> ExploreFilterState) -> Unit,
     onResetFilters: () -> Unit,
     onOpenDetail: (String) -> Unit,
+    onOpenAddToCollection: (MediaEntry) -> Unit,
     onStatusChange: (String, StatusTag?) -> Unit,
     onTogglePlaylist: (PlaylistCollection, String) -> Unit,
     onOpenArtist: (String) -> Unit,
@@ -494,6 +495,7 @@ fun AiSearchScreen(
                                     onClick = { onOpenDetail(entry.id) },
                                     onStatusChange = { status -> onStatusChange(entry.id, status) },
                                     onTogglePlaylist = { pl -> onTogglePlaylist(pl, entry.id) },
+                                    onOpenAddToCollection = onOpenAddToCollection,
                                 )
                             }
                         }

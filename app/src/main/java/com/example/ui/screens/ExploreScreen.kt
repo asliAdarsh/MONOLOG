@@ -137,6 +137,7 @@ fun ExploreScreen(
     onRefresh: () -> Unit,
     onToggleViewMode: () -> Unit,
     onOpenDetail: (String) -> Unit,
+    onOpenAddToCollection: (MediaEntry) -> Unit,
     onStatusChange: (String, StatusTag?) -> Unit,
     onTogglePlaylist: (PlaylistCollection, String) -> Unit,
     modifier: Modifier = Modifier,
@@ -151,6 +152,7 @@ fun ExploreScreen(
             playlists = playlists,
             prefs = prefs,
             onOpenDetail = onOpenDetail,
+            onOpenAddToCollection = onOpenAddToCollection,
             onStatusChange = onStatusChange,
             onTogglePlaylist = onTogglePlaylist,
             onLoadMore = onLoadMoreShowcaseCategory,
@@ -265,6 +267,7 @@ fun ExploreScreen(
                     onLoadMore = onLoadMore,
                     onRefresh = onRefresh,
                     onOpenDetail = onOpenDetail,
+                    onOpenAddToCollection = onOpenAddToCollection,
                     onStatusChange = onStatusChange,
                     onTogglePlaylist = onTogglePlaylist,
                     modifier = Modifier.weight(1f),
@@ -327,6 +330,7 @@ private fun FilmsExploreContent(
     onLoadMore: () -> Unit,
     onRefresh: () -> Unit,
     onOpenDetail: (String) -> Unit,
+    onOpenAddToCollection: (MediaEntry) -> Unit,
     onStatusChange: (String, StatusTag?) -> Unit,
     onTogglePlaylist: (PlaylistCollection, String) -> Unit,
     modifier: Modifier = Modifier,
@@ -419,6 +423,7 @@ private fun FilmsExploreContent(
                     playlists = playlists,
                     prefs = prefs,
                     onOpenDetail = onOpenDetail,
+                    onOpenAddToCollection = onOpenAddToCollection,
                     onStatusChange = onStatusChange,
                     onTogglePlaylist = onTogglePlaylist,
                     onSeeMore = { onOpenShowcaseCategory(section.category) },
@@ -506,6 +511,7 @@ private fun FilmsExploreContent(
                         onClick = { onOpenDetail(entry.id) },
                         onStatusChange = { tag -> onStatusChange(entry.id, tag) },
                         onTogglePlaylist = { pl -> onTogglePlaylist(pl, entry.id) },
+    onOpenAddToCollection = onOpenAddToCollection,
                     )
                 }
                 if (canLoadMore) {
@@ -537,6 +543,7 @@ private fun FilmsExploreContent(
                     onClick = { onOpenDetail(entry.id) },
                     onStatusChange = { tag -> onStatusChange(entry.id, tag) },
                     onTogglePlaylist = { pl -> onTogglePlaylist(pl, entry.id) },
+    onOpenAddToCollection = onOpenAddToCollection,
                 )
             }
             if (canLoadMore) {
@@ -555,6 +562,7 @@ private fun ExploreShowcaseCarousel(
     playlists: List<PlaylistCollection>,
     prefs: UserPreferences,
     onOpenDetail: (String) -> Unit,
+    onOpenAddToCollection: (MediaEntry) -> Unit,
     onStatusChange: (String, StatusTag?) -> Unit,
     onTogglePlaylist: (PlaylistCollection, String) -> Unit,
     onSeeMore: () -> Unit,
@@ -630,6 +638,7 @@ private fun ExploreShowcaseCarousel(
                         onClick = { onOpenDetail(entry.id) },
                         onStatusChange = { tag -> onStatusChange(entry.id, tag) },
                         onTogglePlaylist = { pl -> onTogglePlaylist(pl, entry.id) },
+    onOpenAddToCollection = onOpenAddToCollection,
                         modifier = Modifier.width(132.dp),
                     )
                 }
@@ -645,6 +654,7 @@ private fun ExploreCategoryPageContent(
     playlists: List<PlaylistCollection>,
     prefs: UserPreferences,
     onOpenDetail: (String) -> Unit,
+    onOpenAddToCollection: (MediaEntry) -> Unit,
     onStatusChange: (String, StatusTag?) -> Unit,
     onTogglePlaylist: (PlaylistCollection, String) -> Unit,
     onLoadMore: () -> Unit,
@@ -741,6 +751,7 @@ private fun ExploreCategoryPageContent(
                             onClick = { onOpenDetail(entry.id) },
                             onStatusChange = { tag -> onStatusChange(entry.id, tag) },
                             onTogglePlaylist = { pl -> onTogglePlaylist(pl, entry.id) },
+    onOpenAddToCollection = onOpenAddToCollection,
                         )
                     }
                     if (state.canLoadMore) {
@@ -766,6 +777,7 @@ private fun ExploreCategoryPageContent(
                         onClick = { onOpenDetail(entry.id) },
                         onStatusChange = { tag -> onStatusChange(entry.id, tag) },
                         onTogglePlaylist = { pl -> onTogglePlaylist(pl, entry.id) },
+    onOpenAddToCollection = onOpenAddToCollection,
                     )
                 }
                 if (state.canLoadMore) {

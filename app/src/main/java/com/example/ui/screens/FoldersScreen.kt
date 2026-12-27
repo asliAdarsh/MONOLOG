@@ -129,6 +129,7 @@ fun FoldersScreen(
     onTogglePlaylistMedia: (PlaylistCollection, String) -> Unit,
     onStatusChange: (String, StatusTag?) -> Unit,
     onOpenDetail: (String) -> Unit,
+    onOpenAddToCollection: (MediaEntry) -> Unit,
     onOpenArtist: (String) -> Unit,
     onToggleSavedCollection: (PlaylistCollection) -> Unit,
     onOpenPublicCollection: (PlaylistCollection) -> Unit,
@@ -753,6 +754,7 @@ fun FoldersScreen(
                                                 onClick = { onOpenDetail(entry.id) },
                                                 onStatusChange = { tag -> onStatusChange(entry.id, tag) },
                                                 onTogglePlaylist = { pl -> onTogglePlaylistMedia(pl, entry.id) },
+                                                onOpenAddToCollection = onOpenAddToCollection,
                                                 onLongPressOverride = { entryMenuId = entry.id },
                                             )
                                             CollectionEntryMenu(
@@ -795,6 +797,7 @@ fun FoldersScreen(
                                             onClick = { onOpenDetail(entry.id) },
                                             onStatusChange = { tag -> onStatusChange(entry.id, tag) },
                                             onTogglePlaylist = { pl -> onTogglePlaylistMedia(pl, entry.id) },
+                                            onOpenAddToCollection = onOpenAddToCollection,
                                             onLongPressOverride = { entryMenuId = entry.id },
                                         )
                                         CollectionEntryMenu(
@@ -837,6 +840,7 @@ fun FoldersScreen(
                         onOpenDetail = onOpenDetail,
                         onStatusChange = onStatusChange,
                         onTogglePlaylist = onTogglePlaylistMedia,
+                        onOpenAddToCollection = onOpenAddToCollection,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -859,6 +863,7 @@ fun FoldersScreen(
                         onOpenDetail = onOpenDetail,
                         onStatusChange = onStatusChange,
                         onTogglePlaylist = onTogglePlaylistMedia,
+                        onOpenAddToCollection = onOpenAddToCollection,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -1625,6 +1630,7 @@ private fun CollectionDetailEntries(
     onOpenDetail: (String) -> Unit,
     onStatusChange: (String, StatusTag?) -> Unit,
     onTogglePlaylist: (PlaylistCollection, String) -> Unit,
+    onOpenAddToCollection: (MediaEntry) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalMonologColors.current
@@ -1676,6 +1682,7 @@ private fun CollectionDetailEntries(
                             onClick = { onOpenDetail(entry.id) },
                             onStatusChange = { tag -> onStatusChange(entry.id, tag) },
                             onTogglePlaylist = { pl -> onTogglePlaylist(pl, entry.id) },
+                            onOpenAddToCollection = onOpenAddToCollection,
                         )
                     }
                 }
@@ -1697,6 +1704,7 @@ private fun CollectionDetailEntries(
                         onClick = { onOpenDetail(entry.id) },
                         onStatusChange = { tag -> onStatusChange(entry.id, tag) },
                         onTogglePlaylist = { pl -> onTogglePlaylist(pl, entry.id) },
+                        onOpenAddToCollection = onOpenAddToCollection,
                     )
                 }
             }

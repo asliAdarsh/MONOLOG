@@ -90,6 +90,7 @@ import com.example.data.remote.authStateFlow
 import com.example.data.remote.configureAppCheck
 import com.example.data.remote.requiresEmailVerification
 import com.example.data.remote.signOut
+import com.example.ui.components.AddToCollectionDialog
 import com.example.ui.components.ArtistProfileSheet
 import com.example.ui.components.AuthScreen
 import com.example.ui.components.HairlineBadge
@@ -289,6 +290,7 @@ private fun MonologAppShell(
     val byokTestStatus by viewModel.byokTestStatus.collectAsStateWithLifecycle()
     val isTestingByok by viewModel.isTestingByok.collectAsStateWithLifecycle()
     var openByokSignal by remember { mutableIntStateOf(0) }
+    var addToCollectionMediaId by remember { mutableStateOf<String?>(null) }
     val activeAiProviderLabel = remember(prefs.byokProvider, prefs.openCodePlan, prefs.byokModel, configuredByokProviders) {
         viewModel.activeAiProviderLabel(prefs)
     }
@@ -532,6 +534,7 @@ private fun MonologAppShell(
                                     }
                                 },
                                 onOpenDetail = { viewModel.openMediaDetail(it) },
+                                onOpenAddToCollection = { addToCollectionMediaId = it.id },
                                 onStatusChange = viewModel::setMediaStatus,
                                 onTogglePlaylist = viewModel::toggleMediaInPlaylist,
                             )
@@ -557,6 +560,7 @@ private fun MonologAppShell(
                                 onTogglePlaylistMedia = viewModel::toggleMediaInPlaylist,
                                 onStatusChange = viewModel::setMediaStatus,
                                 onOpenDetail = { viewModel.openMediaDetail(it) },
+                                onOpenAddToCollection = { addToCollectionMediaId = it.id },
                                 onOpenArtist = { viewModel.openArtistProfile(it) },
                                 onToggleSavedCollection = viewModel::toggleSavedCollection,
                                 onOpenPublicCollection = { viewModel.openPublicCollection(it) },
@@ -599,6 +603,7 @@ private fun MonologAppShell(
                                 onUpdateFilter = viewModel::updateAiFilter,
                                 onResetFilters = viewModel::resetAiFilters,
                                 onOpenDetail = { viewModel.openMediaDetail(it) },
+                                onOpenAddToCollection = { addToCollectionMediaId = it.id },
                                 onStatusChange = viewModel::setMediaStatus,
                                 onTogglePlaylist = viewModel::toggleMediaInPlaylist,
                                 onOpenArtist = { viewModel.openArtistProfile(it) },
@@ -844,6 +849,23 @@ private fun MonologAppShell(
                         viewModel.openPublicCollection(null)
                         viewModel.openMediaDetail(mediaId)
                     },
+                )
+            }
+
+            val addToCollectionMedia = addToCollectionMediaId?.let { id ->
+                mediaById[id] ?: cachedMedia.firstOrNull { it.id == id }
+            }
+            if (addToCollectionMedia != null) {
+                AddToCollectionDialog(
+                    media = addToCollectionMedia,
+                    playlists = playlistsWithSaves,
+                    onTogglePlaylist = { pl ->
+                        viewModel.toggleMediaInPlaylist(pl, addToCollectionMedia.id)
+                    },
+                    onCreateCollection = { name, isPublic ->
+                        viewModel.createPlaylist(name, addToCollectionMedia.id, isPublic, "")
+                    },
+                    onDismiss = { addToCollectionMediaId = null },
                 )
             }
         }
