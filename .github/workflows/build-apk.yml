@@ -2,7 +2,8 @@ name: Build MONOLOG Debug APK
 
 on:
   push:
-    branches: [ "main" ]
+      tags:
+        - 'v*'
   workflow_dispatch:
 
 permissions:
@@ -32,11 +33,6 @@ jobs:
           fi
 
           printf '%s\n' "$ENV_FILE" | tr -d '\r' > .env
-
-          # Fallback template if absent so Secrets Gradle Plugin evaluation succeeds
-          if [ ! -f .env.example ]; then
-            printf '%s\n' "$ENV_FILE" | tr -d '\r' | sed 's/=.*/=/' > .env.example
-          fi
 
           mkdir -p app app/src/main/res/values
           sed -i 's/\r$//' ./scripts/setup-secrets.sh
