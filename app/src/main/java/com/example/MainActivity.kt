@@ -54,6 +54,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -87,6 +88,7 @@ import com.example.data.remote.PortabilityService
 import com.example.data.remote.UpdateDownloadState
 import com.example.data.remote.authStateFlow
 import com.example.data.remote.configureAppCheck
+import com.example.data.remote.requiresEmailVerification
 import com.example.data.remote.signOut
 import com.example.ui.components.ArtistProfileSheet
 import com.example.ui.components.AuthScreen
@@ -95,6 +97,7 @@ import com.example.ui.components.PublicCollectionDetailSheet
 import com.example.ui.components.PublicProfileSheet
 import com.example.ui.components.TitleDetailSheet
 import com.example.ui.components.UpdateAvailableDialog
+import com.example.ui.components.VerifyEmailScreen
 import com.example.ui.screens.AiSearchScreen
 import com.example.ui.screens.DiscussionScreen
 import com.example.ui.screens.ExploreScreen
@@ -121,11 +124,28 @@ class MainActivity : ComponentActivity() {
             val authUser by Firebase.auth.authStateFlow()
                 .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
             val promptSignal by updatePromptSignal.collectAsStateWithLifecycle()
+            var verifiedUid by remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(authUser) {
+                if (authUser == null) verifiedUid = null
+            }
 
             val user = authUser
+            val requiresVerification = user != null &&
+                verifiedUid != user.uid &&
+                requiresEmailVerification(
+                    providerIds = user.providerData.map { it.providerId },
+                    isEmailVerified = user.isEmailVerified,
+                )
             if (user == null) {
                 MonologTheme(themeMode = MonologThemeMode.DARK) {
                     AuthScreen(onAuthSuccess = {})
+                }
+            } else if (requiresVerification) {
+                MonologTheme(themeMode = MonologThemeMode.DARK) {
+                    VerifyEmailScreen(
+                        user = user,
+                        onVerified = { verifiedUid = user.uid },
+                    )
                 }
             } else {
                 key(user.uid) {

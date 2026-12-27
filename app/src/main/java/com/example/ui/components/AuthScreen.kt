@@ -108,6 +108,7 @@ fun AuthScreen(
     var isGoogleLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var infoMessage by remember { mutableStateOf<String?>(null) }
+    var showForgotPasswordDialog by remember { mutableStateOf(false) }
 
     val isBusy = isEmailLoading || isGoogleLoading
 
@@ -418,20 +419,7 @@ fun AuthScreen(
                                     focusManager.clearFocus()
                                     errorMessage = null
                                     infoMessage = null
-                                    isEmailLoading = true
-                                    sendPasswordReset(
-                                        email = email,
-                                        onSuccess = { msg ->
-                                            isEmailLoading = false
-                                            infoMessage = msg
-                                        },
-                                        onError = { msg ->
-                                            isEmailLoading = false
-                                            errorMessage = msg
-                                        },
-                                        scope = scope,
-                                        db = firestore,
-                                    )
+                                    showForgotPasswordDialog = true
                                 },
                                 enabled = !isBusy,
                                 modifier = Modifier
@@ -590,6 +578,14 @@ fun AuthScreen(
                 color = ext.mutedText,
             )
         }
+    }
+
+    if (showForgotPasswordDialog) {
+        ForgotPasswordDialog(
+            initialIdentifier = email,
+            firestore = firestore,
+            onDismiss = { showForgotPasswordDialog = false },
+        )
     }
 }
 
