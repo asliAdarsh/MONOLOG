@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -24,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -31,6 +33,8 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -110,6 +114,7 @@ fun TitleDetailSheet(
     var showAllCrew by remember(entry.id) { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
     var showNewPlaylistRow by remember { mutableStateOf(false) }
+    var collectionMenuExpanded by remember { mutableStateOf(false) }
 
     val relatedIds = remember(entry.relatedItems) { entry.relatedItems.map { it.id }.toSet() }
     val similarEntries = remember(entry.id, entry.similarIds, mediaById, relatedIds) {
@@ -309,7 +314,8 @@ fun TitleDetailSheet(
 
             HorizontalDivider(color = ext.hairlineBorder)
 
-            // Collections Checklist
+            // Collection selector dropdown
+            val selectedCollections = playlists.filter { entry.id in it.mediaIds }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -321,9 +327,80 @@ fun TitleDetailSheet(
                         style = MaterialTheme.typography.labelMedium,
                         color = ext.mutedText,
                     )
-                    TextButton(onClick = { showNewPlaylistRow = !showNewPlaylistRow }) {
+                    TextButton(
+                        onClick = { showNewPlaylistRow = !showNewPlaylistRow },
+                        modifier = Modifier.testTag("title_new_collection_button"),
+                    ) {
                         Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Text("New Collection", modifier = Modifier.padding(start = 4.dp))
+                    }
+                }
+
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { collectionMenuExpanded = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("title_collection_dropdown"),
+                    ) {
+                        Text(
+                            text = when {
+                                selectedCollections.isEmpty() -> "Add to a collection"
+                                selectedCollections.size == 1 -> "In ${selectedCollections.first().name}"
+                                else -> "In ${selectedCollections.size} collections: ${selectedCollections.joinToString(", ") { it.name }}"
+                            },
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Icon(Icons.Outlined.ArrowDropDown, contentDescription = "Choose collection")
+                    }
+                    DropdownMenu(
+                        expanded = collectionMenuExpanded,
+                        onDismissRequest = { collectionMenuExpanded = false },
+                    ) {
+                        if (playlists.isEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text("No collections yet") },
+                                enabled = false,
+                                onClick = {},
+                            )
+                        }
+                        playlists.forEach { pl ->
+                            val checked = entry.id in pl.mediaIds
+                            DropdownMenuItem(
+                                leadingIcon = {
+                                    Checkbox(
+                                        checked = checked,
+                                        onCheckedChange = null,
+                                    )
+                                },
+                                text = {
+                                    Column {
+                                        Text(pl.name, maxLines = 1)
+                                        Text(
+                                            if (pl.isPublic) "Public · ${pl.mediaIds.size} titles" else "Private · ${pl.mediaIds.size} titles",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ext.mutedText,
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    onTogglePlaylist(pl)
+                                    collectionMenuExpanded = false
+                                },
+                                modifier = Modifier.testTag("title_collection_option_${pl.id}"),
+                            )
+                        }
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+                            text = { Text("New Collection…") },
+                            onClick = {
+                                collectionMenuExpanded = false
+                                showNewPlaylistRow = true
+                            },
+                        )
                     }
                 }
 
@@ -349,46 +426,6 @@ fun TitleDetailSheet(
                                 }
                             },
                         ) { Text("Create") }
-                    }
-                }
-
-                if (playlists.isEmpty()) {
-                    Text(
-                        text = "No collections yet. Create one above to organize titles.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ext.mutedText,
-                    )
-                } else {
-                    playlists.forEach { pl ->
-                        val checked = entry.id in pl.mediaIds
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onTogglePlaylist(pl) },
-                            shape = RoundedCornerShape(8.dp),
-                            color = ext.elevatedSurface,
-                            border = BorderStroke(1.dp, ext.hairlineBorder),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Checkbox(
-                                    checked = checked,
-                                    onCheckedChange = { onTogglePlaylist(pl) },
-                                )
-                                Text(
-                                    text = pl.name,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    text = if (pl.isPublic) "Public · ${pl.mediaIds.size}" else "${pl.mediaIds.size}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ext.mutedText,
-                                )
-                            }
-                        }
                     }
                 }
             }

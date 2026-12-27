@@ -97,6 +97,7 @@ fun MediaGridCard(
     onTogglePlaylist: (PlaylistCollection) -> Unit,
     modifier: Modifier = Modifier,
     onLongPressOverride: (() -> Unit)? = null,
+    onOpenAddToCollection: ((MediaEntry) -> Unit)? = null,
 ) {
     val ext = LocalMonologColors.current
     val context = LocalContext.current
@@ -149,13 +150,11 @@ fun MediaGridCard(
                             expanded = menuExpanded,
                             onDismiss = { menuExpanded = false },
                             currentStatus = state?.statusTag,
-                            playlists = playlists,
-                            mediaId = entry.id,
                             trailerUrl = entry.trailerUrl,
                             onOpenDetails = onClick,
                             onWatchTrailer = { openYouTubeTrailer(context, entry.trailerUrl) },
                             onStatusChange = onStatusChange,
-                            onTogglePlaylist = onTogglePlaylist,
+                            onOpenAddToCollection = onOpenAddToCollection?.let { callback -> { callback(entry) } },
                         )
                     }
                 }
@@ -256,6 +255,7 @@ fun MediaRowItem(
     modifier: Modifier = Modifier,
     trailingContent: (@Composable () -> Unit)? = null,
     onLongPressOverride: (() -> Unit)? = null,
+    onOpenAddToCollection: ((MediaEntry) -> Unit)? = null,
 ) {
     val ext = LocalMonologColors.current
     val context = LocalContext.current
@@ -342,13 +342,11 @@ fun MediaRowItem(
                         expanded = menuExpanded,
                         onDismiss = { menuExpanded = false },
                         currentStatus = state?.statusTag,
-                        playlists = playlists,
-                        mediaId = entry.id,
                         trailerUrl = entry.trailerUrl,
                         onOpenDetails = onClick,
                         onWatchTrailer = { openYouTubeTrailer(context, entry.trailerUrl) },
                         onStatusChange = onStatusChange,
-                        onTogglePlaylist = onTogglePlaylist,
+                        onOpenAddToCollection = onOpenAddToCollection?.let { callback -> { callback(entry) } },
                     )
                 }
             }
@@ -361,13 +359,11 @@ private fun QuickActionDropdown(
     expanded: Boolean,
     onDismiss: () -> Unit,
     currentStatus: StatusTag?,
-    playlists: List<PlaylistCollection>,
-    mediaId: String,
     trailerUrl: String,
     onOpenDetails: () -> Unit,
     onWatchTrailer: () -> Unit,
     onStatusChange: (StatusTag?) -> Unit,
-    onTogglePlaylist: (PlaylistCollection) -> Unit,
+    onOpenAddToCollection: (() -> Unit)?,
 ) {
     DropdownMenu(
         expanded = expanded,
@@ -413,23 +409,20 @@ private fun QuickActionDropdown(
                 },
             )
         }
-        if (playlists.isNotEmpty()) {
+        if (onOpenAddToCollection != null) {
             HorizontalDivider()
-            playlists.forEach { pl ->
-                val inPlaylist = mediaId in pl.mediaIds
-                DropdownMenuItem(
-                    leadingIcon = {
-                        Icon(Icons.Outlined.PlaylistAdd, contentDescription = null)
-                    },
-                    text = {
-                        Text(if (inPlaylist) "✓ In ${pl.name}" else "Add to ${pl.name}")
-                    },
-                    onClick = {
-                        onTogglePlaylist(pl)
-                        onDismiss()
-                    },
-                )
-            }
+            DropdownMenuItem(
+                leadingIcon = {
+                    Icon(Icons.Outlined.PlaylistAdd, contentDescription = null)
+                },
+                text = {
+                    Text("Add to Collection…")
+                },
+                onClick = {
+                    onDismiss()
+                    onOpenAddToCollection()
+                },
+            )
         }
     }
 }
