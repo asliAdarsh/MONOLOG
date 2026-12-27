@@ -50,6 +50,17 @@ fun normalizeHandleKey(raw: String): String =
 fun isValidHandleKey(handleKey: String): Boolean =
     HANDLE_KEY_PATTERN.matches(handleKey)
 
+fun requiresEmailVerification(providerIds: Collection<String>, isEmailVerified: Boolean): Boolean =
+    providerIds.any { it == EmailAuthProvider.PROVIDER_ID } && !isEmailVerified
+
+fun validatePasswordChange(currentPassword: String, newPassword: String, confirmPassword: String): String? {
+    if (currentPassword.isBlank()) return "Enter your current password."
+    if (newPassword.length < 6) return "New password must be at least 6 characters."
+    if (newPassword == currentPassword) return "New password must be different from your current password."
+    if (newPassword != confirmPassword) return "New passwords do not match."
+    return null
+}
+
 /** Returns the normalized handle key that should be claimed, or null if unchanged. */
 fun profileHandleUpdateKey(handleInput: String, currentHandle: String): String? {
     val nextKey = normalizeHandleKey(handleInput)
@@ -379,6 +390,11 @@ fun signUpWithEmailCredentials(
                     }.onFailure { err ->
                         Log.w("Auth", "Failed to set display name on sign-up: ${err.message}")
                     }
+                    runCatching {
+                        user.sendEmailVerification().await()
+                    }.onFailure { err ->
+                        Log.w("Auth", "Failed to send verification email on sign-up: ${err.message}")
+                    }
                     if (db != null && isValidHandleKey(handleKey)) {
                         runCatching {
                             db.collection("usernames").document(handleKey).set(
@@ -442,6 +458,93 @@ fun sendPasswordReset(
         } catch (e: Exception) {
             Log.w("Auth", "Password reset failed: ${e.javaClass.simpleName}")
             onError(mapFirebaseAuthError(e, "Could not send password reset email."))
+        }
+    }
+}
+
+fun sendVerificationEmailToCurrentUser(
+    onSuccess: (String) -> Unit,
+    onError: (String) -> Unit,
+    scope: CoroutineScope,
+) {
+    val user = Firebase.auth.currentUser
+    if (user == null) {
+        onError("Sign in again to verify your email address.")
+        return
+    }
+    if (user.isEmailVerified) {
+        onSuccess("Your email is already verified.")
+        return
+    }
+    scope.launch {
+        try {
+            user.sendEmailVerification().await()
+            onSuccess("Verification email sent to ${user.email.orEmpty().ifBlank { "your email" }}.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("Auth", "Verification email failed: ${e.javaClass.simpleName}")
+            onError(mapFirebaseAuthError(e, "Could not send verification email."))
+        }
+    }
+}
+
+fun reloadCurrentUserEmailVerification(
+    onResult: (verified: Boolean, errorMessage: String?) -> Unit,
+    scope: CoroutineScope,
+) {
+    val user = Firebase.auth.currentUser
+    if (user == null) {
+        onResult(false, "Sign in again to verify your email address.")
+        return
+    }
+    scope.launch {
+        try {
+            user.reload().await()
+            val refreshed = Firebase.auth.currentUser ?: user
+            onResult(refreshed.isEmailVerified, null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("Auth", "Verification refresh failed: ${e.javaClass.simpleName}")
+            onResult(false, mapFirebaseAuthError(e, "Could not refresh verification status."))
+        }
+    }
+}
+
+fun changeAccountPassword(
+    currentPassword: String,
+    newPassword: String,
+    confirmPassword: String,
+    onSuccess: (String) -> Unit,
+    onError: (String) -> Unit,
+    scope: CoroutineScope,
+) {
+    val validationError = validatePasswordChange(currentPassword, newPassword, confirmPassword)
+    if (validationError != null) {
+        onError(validationError)
+        return
+    }
+    val user = Firebase.auth.currentUser
+    val email = user?.email
+    val hasPasswordProvider = user?.providerData?.any { it.providerId == EmailAuthProvider.PROVIDER_ID } == true
+    if (user == null || email.isNullOrBlank() || !hasPasswordProvider) {
+        onError("Password change is only available for email/password accounts.")
+        return
+    }
+    scope.launch {
+        try {
+            val credential = EmailAuthProvider.getCredential(email, currentPassword)
+            user.reauthenticate(credential).await()
+            user.updatePassword(newPassword).await()
+            onSuccess("Password updated successfully.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FirebaseAuthInvalidCredentialsException) {
+            onError("Current password is incorrect.")
+        } catch (e: Exception) {
+            Log.w("Auth", "Password change failed: ${e.javaClass.simpleName}")
+            onError(mapFirebaseAuthError(e, "Could not update password. Sign in again and retry."))
         }
     }
 }

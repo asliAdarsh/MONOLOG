@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.SystemUpdate
@@ -96,6 +97,7 @@ import com.example.data.model.StatusTag
 import com.example.data.model.UserMediaState
 import com.example.data.model.UserPreferences
 import com.example.ui.components.ByokConfigSheet
+import com.example.ui.components.ChangePasswordDialog
 import com.example.ui.components.HairlineBadge
 import com.example.ui.components.MonogramAvatar
 import com.example.ui.components.ProfileBannerImage
@@ -255,6 +257,7 @@ fun MoreScreen(
     var showSnapshotDialog by remember { mutableStateOf(false) }
     var showJsonImportDialog by remember { mutableStateOf(false) }
     var showClearCacheConfirm by remember { mutableStateOf(false) }
+    var showChangePasswordDialog by remember { mutableStateOf(false) }
     var activeExportPreview by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     var activeAddon by remember { mutableStateOf<AddonPlatform?>(null) }
 
@@ -823,8 +826,17 @@ fun MoreScreen(
                 )
                 HorizontalDivider(color = ext.hairlineBorder)
 
-                OutlinedButton(
-                    onClick = { showClearCacheConfirm = true },
+                SettingsNavigationRow(
+                     icon = Icons.Outlined.Lock,
+                     title = "Change Password",
+                     subtitle = "Update the password for your email sign-in",
+                     onClick = { showChangePasswordDialog = true },
+                     testTag = "open_change_password_button",
+                 )
+                 HorizontalDivider(color = ext.hairlineBorder)
+
+                 OutlinedButton(
+                     onClick = { showClearCacheConfirm = true },
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("clear_cache_button"),
@@ -1003,13 +1015,16 @@ fun MoreScreen(
         )
     }
 
-    if (showClearCacheConfirm) {
-        ClearCacheConfirmDialog(
-            onConfirm = onClearLocalCache,
-            onDismiss = { showClearCacheConfirm = false },
-        )
-    }
-}
+     if (showClearCacheConfirm) {
+         ClearCacheConfirmDialog(
+             onConfirm = onClearLocalCache,
+             onDismiss = { showClearCacheConfirm = false },
+         )
+     }
+     if (showChangePasswordDialog) {
+         ChangePasswordDialog(onDismiss = { showChangePasswordDialog = false })
+     }
+ }
 
 @Composable
 private fun ThemeSwatchCard(
