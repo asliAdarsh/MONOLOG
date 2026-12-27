@@ -87,6 +87,7 @@ import com.example.data.model.StatusTag
 import com.example.data.model.UserMediaState
 import com.example.data.model.UserPreferences
 import com.example.ui.components.CollectionPosterMosaic
+import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DropdownSelector
 import com.example.ui.components.HairlineBadge
 import com.example.ui.components.MediaGridCard
@@ -154,6 +155,9 @@ fun FoldersScreen(
     var editDescription by remember { mutableStateOf("") }
     var editIsPublic by remember { mutableStateOf(false) }
     var addTitlesPlaylist by remember { mutableStateOf<PlaylistCollection?>(null) }
+    var pendingDeletePlaylist by remember { mutableStateOf<PlaylistCollection?>(null) }
+    var pendingRemoveSaved by remember { mutableStateOf<PlaylistCollection?>(null) }
+    var pendingRemoveEntry by remember { mutableStateOf<Pair<PlaylistCollection, MediaEntry>?>(null) }
 
     if (activeView != ActiveCollectionView.Root) {
         BackHandler { activeView = ActiveCollectionView.Root }
@@ -296,7 +300,7 @@ fun FoldersScreen(
                                                 grayscaleArtwork = prefs.grayscaleArtwork,
                                                 onOpen = { onOpenPublicCollection(pl) },
                                                 onShare = { sharePublicCollection(context, pl, mediaById) },
-                                                onRemoveSaved = { onToggleSavedCollection(pl) },
+                                                onRemoveSaved = { pendingRemoveSaved = pl },
                                             )
                                         }
                                     }
@@ -320,7 +324,7 @@ fun FoldersScreen(
                                             grayscaleArtwork = prefs.grayscaleArtwork,
                                             onOpen = { onOpenPublicCollection(pl) },
                                             onShare = { sharePublicCollection(context, pl, mediaById) },
-                                            onRemoveSaved = { onToggleSavedCollection(pl) },
+                                            onRemoveSaved = { pendingRemoveSaved = pl },
                                         )
                                     }
                                 }
@@ -350,7 +354,7 @@ fun FoldersScreen(
                                                     editIsPublic = pl.isPublic
                                                 },
                                                 onTogglePublic = { onTogglePlaylistVisibility(pl, !pl.isPublic) },
-                                                onDelete = { onDeletePlaylist(pl.id) },
+                                                onDelete = { pendingDeletePlaylist = pl },
                                             )
                                         }
                                     }
@@ -378,7 +382,7 @@ fun FoldersScreen(
                                                 editIsPublic = pl.isPublic
                                             },
                                             onTogglePublic = { onTogglePlaylistVisibility(pl, !pl.isPublic) },
-                                            onDelete = { onDeletePlaylist(pl.id) },
+                                            onDelete = { pendingDeletePlaylist = pl },
                                         )
                                     }
                                 }
@@ -771,7 +775,7 @@ fun FoldersScreen(
                                                     entryMenuId = null
                                                 },
                                                 onRemove = {
-                                                    onTogglePlaylistMedia(playlist, entry.id)
+                                                    pendingRemoveEntry = playlist to entry
                                                     entryMenuId = null
                                                 },
                                             )
@@ -814,7 +818,7 @@ fun FoldersScreen(
                                                 entryMenuId = null
                                             },
                                             onRemove = {
-                                                onTogglePlaylistMedia(playlist, entry.id)
+                                                pendingRemoveEntry = playlist to entry
                                                 entryMenuId = null
                                             },
                                         )
@@ -1025,6 +1029,45 @@ fun FoldersScreen(
                 addTitlesPlaylist = null
                 onSearchCollectionPicker("")
             },
+        )
+    }
+
+    pendingDeletePlaylist?.let { target ->
+        ConfirmDeleteDialog(
+            title = "Delete collection?",
+            message = "\"${target.name}\" will be removed permanently from your library${if (target.isPublic) " and Explore" else ""}.",
+            confirmLabel = "Delete Collection",
+            onConfirm = {
+                pendingDeletePlaylist = null
+                onDeletePlaylist(target.id)
+            },
+            onDismiss = { pendingDeletePlaylist = null },
+        )
+    }
+
+    pendingRemoveSaved?.let { target ->
+        ConfirmDeleteDialog(
+            title = "Remove saved collection?",
+            message = "\"${target.name}\" will be removed from your saved collections.",
+            confirmLabel = "Remove",
+            onConfirm = {
+                pendingRemoveSaved = null
+                onToggleSavedCollection(target)
+            },
+            onDismiss = { pendingRemoveSaved = null },
+        )
+    }
+
+    pendingRemoveEntry?.let { (playlist, entry) ->
+        ConfirmDeleteDialog(
+            title = "Remove title from collection?",
+            message = "\"${entry.title}\" will be removed from \"${playlist.name}\".",
+            confirmLabel = "Remove",
+            onConfirm = {
+                pendingRemoveEntry = null
+                onTogglePlaylistMedia(playlist, entry.id)
+            },
+            onDismiss = { pendingRemoveEntry = null },
         )
     }
 }

@@ -115,6 +115,8 @@ fun TitleDetailSheet(
     var newPlaylistName by remember { mutableStateOf("") }
     var showNewPlaylistRow by remember { mutableStateOf(false) }
     var collectionMenuExpanded by remember { mutableStateOf(false) }
+    var showDeleteReviewConfirm by remember { mutableStateOf(false) }
+    var pendingRemoveFromCollection by remember { mutableStateOf<PlaylistCollection?>(null) }
 
     val relatedIds = remember(entry.relatedItems) { entry.relatedItems.map { it.id }.toSet() }
     val similarEntries = remember(entry.id, entry.similarIds, mediaById, relatedIds) {
@@ -386,7 +388,11 @@ fun TitleDetailSheet(
                                     }
                                 },
                                 onClick = {
-                                    onTogglePlaylist(pl)
+                                    if (checked) {
+                                        pendingRemoveFromCollection = pl
+                                    } else {
+                                        onTogglePlaylist(pl)
+                                    }
                                     collectionMenuExpanded = false
                                 },
                                 modifier = Modifier.testTag("title_collection_option_${pl.id}"),
@@ -562,12 +568,7 @@ fun TitleDetailSheet(
                         }
                         if (state?.rating != null || !state?.reviewText.isNullOrBlank()) {
                             TextButton(
-                                onClick = {
-                                    selectedRating = null
-                                    reviewText = ""
-                                    isEditingReview = false
-                                    onDeleteReview()
-                                },
+                                onClick = { showDeleteReviewConfirm = true },
                             ) {
                                 Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Text("Delete", modifier = Modifier.padding(start = 4.dp))
@@ -831,6 +832,35 @@ fun TitleDetailSheet(
 
             Spacer(modifier = Modifier.height(28.dp))
         }
+    }
+
+    if (showDeleteReviewConfirm) {
+        ConfirmDeleteDialog(
+            title = "Delete your review?",
+            message = "Your rating and written review for \"${entry.title}\" will be removed.",
+            confirmLabel = "Delete Review",
+            onConfirm = {
+                showDeleteReviewConfirm = false
+                selectedRating = null
+                reviewText = ""
+                isEditingReview = false
+                onDeleteReview()
+            },
+            onDismiss = { showDeleteReviewConfirm = false },
+        )
+    }
+
+    pendingRemoveFromCollection?.let { playlist ->
+        ConfirmDeleteDialog(
+            title = "Remove from collection?",
+            message = "\"${entry.title}\" will be removed from \"${playlist.name}\".",
+            confirmLabel = "Remove",
+            onConfirm = {
+                pendingRemoveFromCollection = null
+                onTogglePlaylist(playlist)
+            },
+            onDismiss = { pendingRemoveFromCollection = null },
+        )
     }
 }
 
