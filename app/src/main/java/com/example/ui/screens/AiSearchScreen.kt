@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
@@ -45,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -101,6 +103,7 @@ fun AiSearchScreen(
     unifiedFilmResults: List<MediaEntry>,
     unifiedPeopleResults: List<ArtistProfile>,
     isUnifiedSearching: Boolean,
+    searchHistory: List<String>,
     searchMediaType: MediaType?,
     savedCollectionIds: Set<String>,
     currentUserId: String,
@@ -120,6 +123,9 @@ fun AiSearchScreen(
     onSelectCategoryTab: (SearchCategoryTab) -> Unit,
     onUnifiedQueryChange: (String) -> Unit,
     onRunUnifiedSearch: (String?) -> Unit,
+    onSelectSearchHistory: (String) -> Unit,
+    onRemoveSearchHistory: (String) -> Unit,
+    onClearSearchHistory: () -> Unit,
     onSelectSearchMediaType: (MediaType?) -> Unit,
     onToggleSavedCollection: (PlaylistCollection) -> Unit,
     onQueryChange: (String) -> Unit,
@@ -385,7 +391,89 @@ fun AiSearchScreen(
                 contentPadding = PaddingValues(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                when (categoryTab) {
+                if (unifiedQuery.isBlank()) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "RECENT SEARCHES · ${categoryTab.label.uppercase()}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = ext.mutedText,
+                                )
+                                Text(
+                                    text = "Only ${categoryTab.label.lowercase()} history is shown here.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ext.mutedText,
+                                )
+                            }
+                            TextButton(
+                                onClick = onClearSearchHistory,
+                                enabled = searchHistory.isNotEmpty(),
+                                modifier = Modifier.testTag("clear_search_history_button"),
+                            ) {
+                                Text("Clear All")
+                            }
+                        }
+                    }
+                    if (searchHistory.isEmpty()) {
+                        item {
+                            SearchEmptyCard(
+                                title = "No recent searches",
+                                body = "Search ${categoryTab.label.lowercase()} to build history for this category.",
+                            )
+                        }
+                    } else {
+                        items(searchHistory, key = { "history_$it" }) { historyQuery ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onSelectSearchHistory(historyQuery) }
+                                    .testTag("search_history_item_$historyQuery"),
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, ext.hairlineBorder),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.History,
+                                        contentDescription = null,
+                                        tint = ext.mutedText,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = historyQuery,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    IconButton(
+                                        onClick = { onRemoveSearchHistory(historyQuery) },
+                                        modifier = Modifier.testTag("remove_search_history_item_$historyQuery"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Close,
+                                            contentDescription = "Remove $historyQuery from history",
+                                            tint = ext.mutedText,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else when (categoryTab) {
                     SearchCategoryTab.FILMS -> {
                         if (displayFilms.isEmpty()) {
                             item {

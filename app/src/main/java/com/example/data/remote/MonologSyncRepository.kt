@@ -12,6 +12,7 @@ import com.example.data.local.PendingSyncEntity
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.PreferencesStore
 import com.example.data.local.SavedCollectionEntity
+import com.example.data.local.SearchHistoryEntity
 import com.example.data.local.SnapshotEntity
 import com.example.data.model.DiscussionComment
 import com.example.data.model.DiscussionThread
@@ -129,6 +130,30 @@ class MonologSyncRepository(
                 )
             }
         }
+
+    fun observeSearchHistory(): Flow<List<SearchHistoryEntity>> =
+        dao.observeSearchHistory(currentUserId)
+
+    suspend fun recordSearchHistory(category: String, query: String): Result<Unit> = runCatching {
+        val cleanQuery = query.trim().take(120)
+        if (cleanQuery.isBlank()) return@runCatching
+        dao.upsertSearchHistory(
+            SearchHistoryEntity(
+                userId = currentUserId,
+                category = category,
+                query = cleanQuery,
+                searchedAtEpochMs = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    suspend fun removeSearchHistory(category: String, query: String): Result<Unit> = runCatching {
+        dao.deleteSearchHistory(currentUserId, category, query)
+    }
+
+    suspend fun clearSearchHistory(category: String): Result<Unit> = runCatching {
+        dao.clearSearchHistory(currentUserId, category)
+    }
 
     fun observeDiscussions(): Flow<List<DiscussionThread>> =
         dao.observeDiscussions(currentUserId).map { list ->

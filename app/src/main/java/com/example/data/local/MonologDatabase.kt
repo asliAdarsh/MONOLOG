@@ -12,6 +12,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MediaStateEntity::class,
         PlaylistEntity::class,
         SavedCollectionEntity::class,
+        SearchHistoryEntity::class,
         DiscussionEntity::class,
         CommentEntity::class,
         SnapshotEntity::class,
@@ -19,7 +20,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CachedMediaEntity::class,
         CachedArtistEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class MonologDatabase : RoomDatabase() {
@@ -133,6 +134,22 @@ abstract class MonologDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `search_history` (
+                        `userId` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `query` TEXT NOT NULL,
+                        `searchedAtEpochMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`userId`, `category`, `query`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun getInstance(context: Context): MonologDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -140,7 +157,7 @@ abstract class MonologDatabase : RoomDatabase() {
                     MonologDatabase::class.java,
                     "monolog_cache.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                     .also { instance = it }
             }

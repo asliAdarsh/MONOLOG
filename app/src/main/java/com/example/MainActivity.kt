@@ -274,6 +274,7 @@ private fun MonologAppShell(
     val searchHubMode by viewModel.searchHubMode.collectAsStateWithLifecycle()
     val searchCategoryTab by viewModel.searchCategoryTab.collectAsStateWithLifecycle()
     val searchMediaType by viewModel.searchMediaType.collectAsStateWithLifecycle()
+    val searchHistoryByCategory by viewModel.searchHistoryByCategory.collectAsStateWithLifecycle()
     val unifiedSearchQuery by viewModel.unifiedSearchQuery.collectAsStateWithLifecycle()
     val unifiedFilmResults by viewModel.unifiedFilmResults.collectAsStateWithLifecycle()
     val unifiedPeopleResults by viewModel.unifiedPeopleResults.collectAsStateWithLifecycle()
@@ -545,6 +546,7 @@ private fun MonologAppShell(
                                 unifiedFilmResults = unifiedFilmResults,
                                 unifiedPeopleResults = unifiedPeopleResults,
                                 isUnifiedSearching = isUnifiedSearching,
+                                searchHistory = searchHistoryByCategory[searchCategoryTab].orEmpty(),
                                 searchMediaType = searchMediaType,
                                 savedCollectionIds = savedCollectionIds,
                                 currentUserId = viewModel.currentUserId,
@@ -564,6 +566,9 @@ private fun MonologAppShell(
                                 onSelectCategoryTab = viewModel::setSearchCategoryTab,
                                 onUnifiedQueryChange = viewModel::setUnifiedSearchQuery,
                                 onRunUnifiedSearch = { q -> viewModel.runUnifiedSearch(q, debounce = false) },
+                                onSelectSearchHistory = { q -> viewModel.runUnifiedSearch(q, debounce = false) },
+                                onRemoveSearchHistory = { q -> viewModel.removeSearchHistory(searchCategoryTab, q) },
+                                onClearSearchHistory = { viewModel.clearSearchHistory(searchCategoryTab) },
                                 onSelectSearchMediaType = viewModel::setSearchMediaType,
                                 onToggleSavedCollection = viewModel::toggleSavedCollection,
                                 onQueryChange = viewModel::setAiQuery,
