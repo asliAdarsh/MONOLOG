@@ -238,7 +238,7 @@ fun PublicProfileSheet(
                                     )
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Text(pl.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text("${pl.mediaIds.size} titles", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
+                                        Text("${pl.mediaIds.size} titles · ${pl.saveCount} saves", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
                                         if (pl.description.isNotBlank()) {
                                             Text(pl.description, style = MaterialTheme.typography.bodySmall, color = ext.mutedText, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         }
@@ -473,6 +473,7 @@ fun PublicCollectionDetailSheet(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         HairlineBadge(text = "PUBLIC COLLECTION", filled = true)
                         if (isSaved) HairlineBadge(text = "SAVED")
+                        HairlineBadge(text = "${collection.saveCount} SAVES")
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(collection.name, style = MaterialTheme.typography.headlineMedium)

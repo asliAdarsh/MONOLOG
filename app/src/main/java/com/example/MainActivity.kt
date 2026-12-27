@@ -295,6 +295,15 @@ private fun MonologAppShell(
     val publicProfiles by viewModel.publicProfiles.collectAsStateWithLifecycle()
     val publicCollections by viewModel.publicCollections.collectAsStateWithLifecycle()
     val publicReviews by viewModel.publicReviews.collectAsStateWithLifecycle()
+    val publicSaveCounts = remember(publicCollections) {
+        publicCollections.associate { it.id to it.saveCount }
+    }
+    val playlistsWithSaves = remember(playlists, publicSaveCounts) {
+        playlists.map { pl -> publicSaveCounts[pl.id]?.let { pl.copy(saveCount = it) } ?: pl }
+    }
+    val savedCollectionsWithSaves = remember(savedCollections, publicSaveCounts) {
+        savedCollections.map { pl -> publicSaveCounts[pl.id]?.let { pl.copy(saveCount = it) } ?: pl }
+    }
 
     val discussionQuery by viewModel.discussionQuery.collectAsStateWithLifecycle()
     val discussionMediaType by viewModel.discussionMediaType.collectAsStateWithLifecycle()
@@ -530,8 +539,8 @@ private fun MonologAppShell(
                                 catalog = cachedMedia,
                                 artists = cachedArtists,
                                 mediaStates = mediaStates,
-                                playlists = playlists,
-                                savedCollections = savedCollections,
+                                playlists = playlistsWithSaves,
+                                savedCollections = savedCollectionsWithSaves,
                                 prefs = prefs,
                                 onCreatePlaylist = { name, isPublic, desc ->
                                     viewModel.createPlaylist(name, null, isPublic, desc)

@@ -155,8 +155,9 @@ service cloud.firestore {
              data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
              data.description is string && data.description.size() <= 300 &&
              data.sortMode in ['CUSTOM', 'MEDIA_TYPE', 'GENRE_PLATFORM', 'CREATOR', 'YEAR', 'RATING'] &&
-             data.mediaIds is list && data.mediaIds.size() <= 500 &&
-             data.posterUrls is list && data.posterUrls.size() <= 8;
+            data.mediaIds is list && data.mediaIds.size() <= 500 &&
+             data.posterUrls is list && data.posterUrls.size() <= 8 &&
+             (!('saveCount' in data) || (data.saveCount is int && data.saveCount >= 0));
     }
 
     function isValidPublicReview(data) {
@@ -228,10 +229,15 @@ service cloud.firestore {
                        isValidPublicCollection(incoming());
       allow update: if isSignedIn() &&
                        isValidId(collectionId) &&
-                       existing().userId == request.auth.uid &&
-                       incoming().userId == existing().userId &&
-                       isValidTimestamp(incoming().updatedAt) &&
-                       isValidPublicCollection(incoming());
+                       ((existing().userId == request.auth.uid &&
+                         incoming().userId == existing().userId &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidPublicCollection(incoming())) ||
+                        (incoming().diff(existing()).affectedKeys().hasOnly(['saveCount']) &&
+                         incoming().saveCount is int &&
+                         incoming().saveCount >= 0 &&
+                         incoming().saveCount <= (('saveCount' in existing() ? existing().saveCount : 0) + 1) &&
+                         incoming().saveCount >= (('saveCount' in existing() ? existing().saveCount : 0) - 1)));
       allow delete: if isSignedIn() && existing().userId == request.auth.uid;
     }
 

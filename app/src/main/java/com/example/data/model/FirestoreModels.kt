@@ -152,6 +152,7 @@ data class FirestorePublicCollection(
     val sortMode: String = "CUSTOM",
     val mediaIds: List<String> = emptyList(),
     val posterUrls: List<String> = emptyList(),
+    val saveCount: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 )

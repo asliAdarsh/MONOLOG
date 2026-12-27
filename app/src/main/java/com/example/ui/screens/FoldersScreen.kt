@@ -330,6 +330,7 @@ fun FoldersScreen(
                                                 posterUrls = posters,
                                                 grayscaleArtwork = prefs.grayscaleArtwork,
                                                 onOpen = { activeView = ActiveCollectionView.Playlist(pl.id) },
+                                                onShare = { sharePublicCollection(context, pl, mediaById) },
                                                 onEdit = {
                                                     editingPlaylist = pl
                                                     editName = pl.name
@@ -357,6 +358,7 @@ fun FoldersScreen(
                                             posterUrls = posters,
                                             grayscaleArtwork = prefs.grayscaleArtwork,
                                             onOpen = { activeView = ActiveCollectionView.Playlist(pl.id) },
+                                            onShare = { sharePublicCollection(context, pl, mediaById) },
                                             onEdit = {
                                                 editingPlaylist = pl
                                                 editName = pl.name
@@ -618,7 +620,11 @@ fun FoldersScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
-                                        "${orderedEntries.size} items",
+                                        if (playlist.isPublic) {
+                                            "${orderedEntries.size} items · ${playlist.saveCount} saves"
+                                        } else {
+                                            "${orderedEntries.size} items"
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ext.mutedText,
                                     )
@@ -626,6 +632,14 @@ fun FoldersScreen(
                                         text = if (playlist.isPublic) "PUBLIC" else "PRIVATE",
                                         filled = playlist.isPublic,
                                     )
+                                }
+                            }
+                            if (playlist.isPublic) {
+                                IconButton(
+                                    onClick = { sharePublicCollection(context, playlist, mediaById) },
+                                    modifier = Modifier.testTag("detail_share_own_collection"),
+                                ) {
+                                    Icon(Icons.Outlined.Share, contentDescription = "Share collection")
                                 }
                             }
                             IconButton(onClick = { isGridMode = !isGridMode }) {
@@ -977,7 +991,7 @@ private fun SavedCollectionGridCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "${playlist.mediaIds.size} titles · by ${playlist.ownerName.ifBlank { "Archivist" }}",
+                    text = "${playlist.mediaIds.size} titles · ${playlist.saveCount} saves · by ${playlist.ownerName.ifBlank { "Archivist" }}",
                     style = MaterialTheme.typography.labelSmall,
                     color = ext.mutedText,
                     maxLines = 1,
@@ -1047,7 +1061,7 @@ private fun SavedCollectionListCard(
                 HairlineBadge(text = "SAVED", filled = true)
                 Text(playlist.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "${playlist.mediaIds.size} titles · ${playlist.ownerName.ifBlank { "Archivist" }} · ${playlist.ownerHandle.ifBlank { "@monolog" }}",
+                    "${playlist.mediaIds.size} titles · ${playlist.saveCount} saves · ${playlist.ownerName.ifBlank { "Archivist" }} · ${playlist.ownerHandle.ifBlank { "@monolog" }}",
                     style = MaterialTheme.typography.labelSmall,
                     color = ext.mutedText,
                     maxLines = 1,
@@ -1075,6 +1089,7 @@ private fun CollectionGridCard(
     posterUrls: List<String>,
     grayscaleArtwork: Boolean,
     onOpen: () -> Unit,
+    onShare: () -> Unit,
     onEdit: () -> Unit,
     onTogglePublic: () -> Unit,
     onDelete: () -> Unit,
@@ -1118,7 +1133,11 @@ private fun CollectionGridCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "${playlist.mediaIds.size} titles · ${playlist.sortMode.label}",
+                    text = if (playlist.isPublic) {
+                        "${playlist.mediaIds.size} titles · ${playlist.saveCount} saves"
+                    } else {
+                        "${playlist.mediaIds.size} titles · ${playlist.sortMode.label}"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = ext.mutedText,
                     maxLines = 1,
@@ -1128,6 +1147,14 @@ private fun CollectionGridCard(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (playlist.isPublic) {
+                        IconButton(
+                            onClick = onShare,
+                            modifier = Modifier.testTag("share_collection_${playlist.id}"),
+                        ) {
+                            Icon(Icons.Outlined.Share, contentDescription = "Share ${playlist.name}", modifier = Modifier.size(18.dp))
+                        }
+                    }
                     IconButton(onClick = onTogglePublic) {
                         Icon(
                             imageVector = if (playlist.isPublic) Icons.Outlined.Public else Icons.Outlined.Lock,
@@ -1154,6 +1181,7 @@ private fun CollectionListCard(
     posterUrls: List<String>,
     grayscaleArtwork: Boolean,
     onOpen: () -> Unit,
+    onShare: () -> Unit,
     onEdit: () -> Unit,
     onTogglePublic: () -> Unit,
     onDelete: () -> Unit,
@@ -1195,10 +1223,19 @@ private fun CollectionListCard(
                 }
                 Text(playlist.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "${playlist.mediaIds.size} titles · Sort: ${playlist.sortMode.label}",
+                    if (playlist.isPublic) {
+                        "${playlist.mediaIds.size} titles · ${playlist.saveCount} saves"
+                    } else {
+                        "${playlist.mediaIds.size} titles · Sort: ${playlist.sortMode.label}"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = ext.mutedText,
                 )
+            }
+            if (playlist.isPublic) {
+                IconButton(onClick = onShare) {
+                    Icon(Icons.Outlined.Share, contentDescription = "Share ${playlist.name}", modifier = Modifier.size(18.dp))
+                }
             }
             IconButton(onClick = onTogglePublic) {
                 Icon(

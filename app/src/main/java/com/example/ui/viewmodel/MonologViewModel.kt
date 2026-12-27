@@ -448,6 +448,7 @@ class MonologViewModel(
 
     fun toggleSavedCollection(collection: PlaylistCollection) {
         val currentlySaved = savedCollections.value.any { it.id == collection.id }
+        val canTrackRemoteCount = collection.ownerId.isNotBlank() && collection.ownerId != currentUserId
         viewModelScope.launch {
             val result = if (currentlySaved) {
                 syncRepository.deleteSavedCollection(collection.id)
@@ -456,10 +457,39 @@ class MonologViewModel(
             }
             result.fold(
                 onSuccess = {
-                    _statusBanner.value = if (currentlySaved) {
-                        "Collection removed from saved"
+                    val prefs = preferences.value
+                    if (canTrackRemoteCount && !prefs.offlineModeEnabled) {
+                        val countResult = syncRepository.updatePublicCollectionSaveCount(
+                            collectionId = collection.id,
+                            increment = !currentlySaved,
+                        )
+                        countResult.fold(
+                            onSuccess = { nextCount ->
+                                if (!currentlySaved) {
+                                    syncRepository.savePublicCollection(
+                                        collection.copy(saveCount = nextCount),
+                                    )
+                                }
+                                _statusBanner.value = if (currentlySaved) {
+                                    "Collection removed from saved"
+                                } else {
+                                    "Collection saved · $nextCount saves"
+                                }
+                            },
+                            onFailure = { err ->
+                                _statusBanner.value = if (currentlySaved) {
+                                    "Collection removed locally · save count sync pending"
+                                } else {
+                                    "Collection saved locally · save count sync pending: ${err.localizedMessage ?: "try again"}"
+                                }
+                            },
+                        )
                     } else {
-                        "Collection saved"
+                        _statusBanner.value = if (currentlySaved) {
+                            "Collection removed from saved"
+                        } else {
+                            "Collection saved"
+                        }
                     }
                 },
                 onFailure = { err ->
