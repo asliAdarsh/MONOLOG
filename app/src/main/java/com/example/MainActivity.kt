@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Folder
@@ -55,6 +57,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -214,6 +217,28 @@ private fun MonologAppShell(
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
 
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
+    val pagerState = rememberPagerState(
+        initialPage = selectedTab.ordinal,
+        pageCount = { MainTab.entries.size },
+    )
+    LaunchedEffect(selectedTab) {
+        val targetPage = selectedTab.ordinal
+        if (pagerState.currentPage != targetPage) {
+            if (prefs.reduceMotion) {
+                pagerState.scrollToPage(targetPage)
+            } else {
+                pagerState.animateScrollToPage(targetPage)
+            }
+        }
+    }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.collect { settledPage ->
+            val settledTab = MainTab.entries.getOrNull(settledPage) ?: return@collect
+            if (settledTab != viewModel.selectedTab.value) {
+                viewModel.selectTab(settledTab)
+            }
+        }
+    }
     val exploreSectionTab by viewModel.exploreSectionTab.collectAsStateWithLifecycle()
     val showBannerCarousel by viewModel.showBannerCarousel.collectAsStateWithLifecycle()
     val reviewsSearchQuery by viewModel.reviewsSearchQuery.collectAsStateWithLifecycle()
@@ -422,8 +447,16 @@ private fun MonologAppShell(
                         VerticalDivider(color = ext.hairlineBorder)
                     }
 
-                    Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                        when (selectedTab) {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                            .testTag("main_pager"),
+                        key = { page -> MainTab.entries[page] },
+                    ) { page ->
+                        val pageTab = MainTab.entries[page]
+                        when (pageTab) {
                             MainTab.EXPLORE -> ExploreScreen(
                                 entries = filteredCatalog,
                                 filter = exploreFilter,
