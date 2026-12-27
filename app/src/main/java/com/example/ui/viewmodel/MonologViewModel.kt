@@ -291,6 +291,10 @@ class MonologViewModel(
     private val _discussionPickerResults = MutableStateFlow<List<MediaEntry>>(emptyList())
     val discussionPickerResults: StateFlow<List<MediaEntry>> = _discussionPickerResults.asStateFlow()
 
+    private val _collectionPickerResults = MutableStateFlow<List<MediaEntry>>(emptyList())
+    val collectionPickerResults: StateFlow<List<MediaEntry>> = _collectionPickerResults.asStateFlow()
+    private var collectionPickerJob: Job? = null
+
     private val _selectedMediaId = MutableStateFlow<String?>(null)
     val selectedMediaId: StateFlow<String?> = _selectedMediaId.asStateFlow()
 
@@ -1256,6 +1260,57 @@ class MonologViewModel(
             if (updated.isPublic && !prefs.offlineModeEnabled) {
                 syncCollectionToPublic(updated, prefs)
             }
+        }
+    }
+
+    fun addMediaIdsToPlaylist(playlist: PlaylistCollection, mediaIds: Collection<String>) {
+        val newIds = (playlist.mediaIds + mediaIds).distinct()
+        if (newIds.size == playlist.mediaIds.size) return
+        val updated = playlist.copy(mediaIds = newIds)
+        viewModelScope.launch {
+            val prefs = preferences.value
+            syncRepository.upsertPlaylist(updated, prefs.offlineModeEnabled)
+            if (updated.isPublic && !prefs.offlineModeEnabled) {
+                syncCollectionToPublic(updated, prefs)
+            }
+            _statusBanner.value = "Added ${newIds.size - playlist.mediaIds.size} titles to ${playlist.name}"
+        }
+    }
+
+    fun reorderPlaylistMedia(playlist: PlaylistCollection, orderedMediaIds: List<String>) {
+        val cleanIds = orderedMediaIds.distinct()
+        if (cleanIds.isEmpty() || cleanIds == playlist.mediaIds) return
+        val updated = playlist.copy(
+            sortMode = PlaylistSortMode.CUSTOM,
+            mediaIds = cleanIds,
+        )
+        viewModelScope.launch {
+            val prefs = preferences.value
+            syncRepository.upsertPlaylist(updated, prefs.offlineModeEnabled)
+            if (updated.isPublic && !prefs.offlineModeEnabled) {
+                syncCollectionToPublic(updated, prefs)
+            }
+        }
+    }
+
+    fun searchTitlesForCollectionPicker(query: String) {
+        collectionPickerJob?.cancel()
+        collectionPickerJob = viewModelScope.launch {
+            val q = query.trim()
+            if (q.length < 2) {
+                _collectionPickerResults.value = cachedMedia.value.filter {
+                    q.isBlank() || it.title.contains(q, ignoreCase = true)
+                }.take(40)
+                return@launch
+            }
+            delay(280L)
+            val remote = catalogRepository.searchAcrossAllSources(
+                query = q,
+                offlineMode = preferences.value.offlineModeEnabled,
+            )
+            _collectionPickerResults.value = (remote + cachedMedia.value.filter {
+                it.title.contains(q, ignoreCase = true)
+            }).distinctBy { it.id }.take(40)
         }
     }
 

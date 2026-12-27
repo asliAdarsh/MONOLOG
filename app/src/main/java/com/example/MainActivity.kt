@@ -270,6 +270,7 @@ private fun MonologAppShell(
     val exploreNotice by viewModel.exploreNotice.collectAsStateWithLifecycle()
     val exploreShowcase by viewModel.exploreShowcase.collectAsStateWithLifecycle()
     val exploreCategoryPage by viewModel.exploreCategoryPage.collectAsStateWithLifecycle()
+    val collectionPickerResults by viewModel.collectionPickerResults.collectAsStateWithLifecycle()
     val aiFilter by viewModel.aiFilter.collectAsStateWithLifecycle()
     val aiQuery by viewModel.aiQuery.collectAsStateWithLifecycle()
     val aiSearchState by viewModel.aiSearchState.collectAsStateWithLifecycle()
@@ -549,7 +550,10 @@ private fun MonologAppShell(
                                 onTogglePlaylistVisibility = viewModel::togglePlaylistVisibility,
                                 onDeletePlaylist = viewModel::deletePlaylist,
                                 onUpdatePlaylistSort = viewModel::updatePlaylistSortMode,
-                                onMovePlaylistItem = viewModel::movePlaylistItem,
+                                onReorderPlaylistMedia = viewModel::reorderPlaylistMedia,
+                                onAddPlaylistTitles = viewModel::addMediaIdsToPlaylist,
+                                collectionPickerResults = collectionPickerResults,
+                                onSearchCollectionPicker = viewModel::searchTitlesForCollectionPicker,
                                 onTogglePlaylistMedia = viewModel::toggleMediaInPlaylist,
                                 onStatusChange = viewModel::setMediaStatus,
                                 onOpenDetail = { viewModel.openMediaDetail(it) },

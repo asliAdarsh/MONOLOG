@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,6 +25,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -44,6 +47,9 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
@@ -60,6 +66,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -115,7 +122,10 @@ fun FoldersScreen(
     onTogglePlaylistVisibility: (PlaylistCollection, Boolean) -> Unit,
     onDeletePlaylist: (String) -> Unit,
     onUpdatePlaylistSort: (PlaylistCollection, PlaylistSortMode) -> Unit,
-    onMovePlaylistItem: (PlaylistCollection, Int, Int) -> Unit,
+    onReorderPlaylistMedia: (PlaylistCollection, List<String>) -> Unit,
+    onAddPlaylistTitles: (PlaylistCollection, List<String>) -> Unit,
+    collectionPickerResults: List<MediaEntry>,
+    onSearchCollectionPicker: (String) -> Unit,
     onTogglePlaylistMedia: (PlaylistCollection, String) -> Unit,
     onStatusChange: (String, StatusTag?) -> Unit,
     onOpenDetail: (String) -> Unit,
@@ -142,6 +152,7 @@ fun FoldersScreen(
     var editName by remember { mutableStateOf("") }
     var editDescription by remember { mutableStateOf("") }
     var editIsPublic by remember { mutableStateOf(false) }
+    var addTitlesPlaylist by remember { mutableStateOf<PlaylistCollection?>(null) }
 
     if (activeView != ActiveCollectionView.Root) {
         BackHandler { activeView = ActiveCollectionView.Root }
@@ -606,6 +617,18 @@ fun FoldersScreen(
                             }
                         }
 
+                        var entryMenuId by remember(playlist.id) { mutableStateOf<String?>(null) }
+                        fun moveEntry(entryId: String, delta: Int) {
+                            val ids = orderedEntries.map { it.id }.toMutableList()
+                            val index = ids.indexOf(entryId)
+                            if (index < 0) return
+                            val target = (index + delta).coerceIn(0, ids.lastIndex)
+                            if (target == index) return
+                            val moved = ids.removeAt(index)
+                            ids.add(target, moved)
+                            onReorderPlaylistMedia(playlist, ids)
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -690,6 +713,16 @@ fun FoldersScreen(
                             }
                         }
 
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { addTitlesPlaylist = playlist },
+                            modifier = Modifier.fillMaxWidth().testTag("collection_add_titles_button"),
+                        ) {
+                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Add Titles")
+                        }
+
                         Spacer(modifier = Modifier.height(10.dp))
 
                         if (orderedEntries.isEmpty()) {
@@ -708,18 +741,39 @@ fun FoldersScreen(
                                     verticalArrangement = Arrangement.spacedBy(12.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    items(orderedEntries, key = { it.id }) { entry ->
-                                        MediaGridCard(
-                                            entry = entry,
-                                            state = mediaStates[entry.id],
-                                            playlists = playlists,
-                                            grayscaleArtwork = prefs.grayscaleArtwork,
-                                            compactDensity = prefs.compactDensity,
-                                            hideRatings = prefs.hideRatingsOnCards,
-                                            onClick = { onOpenDetail(entry.id) },
-                                            onStatusChange = { tag -> onStatusChange(entry.id, tag) },
-                                            onTogglePlaylist = { pl -> onTogglePlaylistMedia(pl, entry.id) },
-                                        )
+                                    gridItemsIndexed(orderedEntries, key = { _, entry -> entry.id }) { idx, entry ->
+                                        Box {
+                                            MediaGridCard(
+                                                entry = entry,
+                                                state = mediaStates[entry.id],
+                                                playlists = playlists,
+                                                grayscaleArtwork = prefs.grayscaleArtwork,
+                                                compactDensity = prefs.compactDensity,
+                                                hideRatings = prefs.hideRatingsOnCards,
+                                                onClick = { onOpenDetail(entry.id) },
+                                                onStatusChange = { tag -> onStatusChange(entry.id, tag) },
+                                                onTogglePlaylist = { pl -> onTogglePlaylistMedia(pl, entry.id) },
+                                                onLongPressOverride = { entryMenuId = entry.id },
+                                            )
+                                            CollectionEntryMenu(
+                                                expanded = entryMenuId == entry.id,
+                                                canMoveUp = idx > 0,
+                                                canMoveDown = idx < orderedEntries.lastIndex,
+                                                onDismiss = { if (entryMenuId == entry.id) entryMenuId = null },
+                                                onMoveUp = {
+                                                    moveEntry(entry.id, -1)
+                                                    entryMenuId = null
+                                                },
+                                                onMoveDown = {
+                                                    moveEntry(entry.id, 1)
+                                                    entryMenuId = null
+                                                },
+                                                onRemove = {
+                                                    onTogglePlaylistMedia(playlist, entry.id)
+                                                    entryMenuId = null
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -730,38 +784,38 @@ fun FoldersScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 itemsIndexed(orderedEntries, key = { _, e -> e.id }) { idx, entry ->
-                                    MediaRowItem(
-                                        entry = entry,
-                                        state = mediaStates[entry.id],
-                                        playlists = playlists,
-                                        grayscaleArtwork = prefs.grayscaleArtwork,
-                                        compactDensity = prefs.compactDensity,
-                                        hideRatings = prefs.hideRatingsOnCards,
-                                        onClick = { onOpenDetail(entry.id) },
-                                        onStatusChange = { tag -> onStatusChange(entry.id, tag) },
-                                        onTogglePlaylist = { pl -> onTogglePlaylistMedia(pl, entry.id) },
-                                        trailingContent = {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                if (playlist.sortMode == PlaylistSortMode.CUSTOM) {
-                                                    IconButton(
-                                                        onClick = { onMovePlaylistItem(playlist, idx, idx - 1) },
-                                                        enabled = idx > 0,
-                                                    ) {
-                                                        Icon(Icons.Outlined.ArrowUpward, contentDescription = "Move up", modifier = Modifier.size(18.dp))
-                                                    }
-                                                    IconButton(
-                                                        onClick = { onMovePlaylistItem(playlist, idx, idx + 1) },
-                                                        enabled = idx < orderedEntries.lastIndex,
-                                                    ) {
-                                                        Icon(Icons.Outlined.ArrowDownward, contentDescription = "Move down", modifier = Modifier.size(18.dp))
-                                                    }
-                                                }
-                                                IconButton(onClick = { onTogglePlaylistMedia(playlist, entry.id) }) {
-                                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove from collection", modifier = Modifier.size(18.dp))
-                                                }
-                                            }
-                                        },
-                                    )
+                                    Box {
+                                        MediaRowItem(
+                                            entry = entry,
+                                            state = mediaStates[entry.id],
+                                            playlists = playlists,
+                                            grayscaleArtwork = prefs.grayscaleArtwork,
+                                            compactDensity = prefs.compactDensity,
+                                            hideRatings = prefs.hideRatingsOnCards,
+                                            onClick = { onOpenDetail(entry.id) },
+                                            onStatusChange = { tag -> onStatusChange(entry.id, tag) },
+                                            onTogglePlaylist = { pl -> onTogglePlaylistMedia(pl, entry.id) },
+                                            onLongPressOverride = { entryMenuId = entry.id },
+                                        )
+                                        CollectionEntryMenu(
+                                            expanded = entryMenuId == entry.id,
+                                            canMoveUp = idx > 0,
+                                            canMoveDown = idx < orderedEntries.lastIndex,
+                                            onDismiss = { if (entryMenuId == entry.id) entryMenuId = null },
+                                            onMoveUp = {
+                                                moveEntry(entry.id, -1)
+                                                entryMenuId = null
+                                            },
+                                            onMoveDown = {
+                                                moveEntry(entry.id, 1)
+                                                entryMenuId = null
+                                            },
+                                            onRemove = {
+                                                onTogglePlaylistMedia(playlist, entry.id)
+                                                entryMenuId = null
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -948,6 +1002,229 @@ fun FoldersScreen(
             },
         )
     }
+
+    addTitlesPlaylist?.let { target ->
+        AddTitlesDialog(
+            playlist = target,
+            catalog = catalog,
+            pickerResults = collectionPickerResults,
+            onSearch = onSearchCollectionPicker,
+            onDismiss = {
+                addTitlesPlaylist = null
+                onSearchCollectionPicker("")
+            },
+            onConfirm = { selectedIds ->
+                if (selectedIds.isNotEmpty()) {
+                    onAddPlaylistTitles(target, selectedIds)
+                }
+                addTitlesPlaylist = null
+                onSearchCollectionPicker("")
+            },
+        )
+    }
+}
+
+@Composable
+private fun CollectionEntryMenu(
+    expanded: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onDismiss: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+    ) {
+        DropdownMenuItem(
+            text = { Text("Move Up") },
+            enabled = canMoveUp,
+            onClick = onMoveUp,
+        )
+        DropdownMenuItem(
+            text = { Text("Move Down") },
+            enabled = canMoveDown,
+            onClick = onMoveDown,
+        )
+        DropdownMenuItem(
+            leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null) },
+            text = { Text("Remove from Collection") },
+            onClick = onRemove,
+        )
+    }
+}
+
+@Composable
+private fun CollectionActionMenuItems(
+    playlist: PlaylistCollection,
+    onShare: () -> Unit,
+    onEdit: () -> Unit,
+    onTogglePublic: () -> Unit,
+    onDelete: () -> Unit,
+    closeMenu: () -> Unit,
+) {
+    DropdownMenuItem(
+        leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+        text = { Text("Edit Collection") },
+        onClick = {
+            closeMenu()
+            onEdit()
+        },
+    )
+    DropdownMenuItem(
+        leadingIcon = {
+            Icon(
+                imageVector = if (playlist.isPublic) Icons.Outlined.Lock else Icons.Outlined.Public,
+                contentDescription = null,
+            )
+        },
+        text = { Text(if (playlist.isPublic) "Make Private" else "Make Public") },
+        onClick = {
+            closeMenu()
+            onTogglePublic()
+        },
+    )
+    if (playlist.isPublic) {
+        DropdownMenuItem(
+            leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
+            text = { Text("Share Collection") },
+            onClick = {
+                closeMenu()
+                onShare()
+            },
+        )
+    }
+    DropdownMenuItem(
+        leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null) },
+        text = { Text("Delete Collection") },
+        onClick = {
+            closeMenu()
+            onDelete()
+        },
+    )
+}
+
+@Composable
+private fun AddTitlesDialog(
+    playlist: PlaylistCollection,
+    catalog: List<MediaEntry>,
+    pickerResults: List<MediaEntry>,
+    onSearch: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onConfirm: (List<String>) -> Unit,
+) {
+    val ext = LocalMonologColors.current
+    var query by remember { mutableStateOf("") }
+    var selectedIds by remember(playlist.id) { mutableStateOf(setOf<String>()) }
+    val candidates = remember(pickerResults, catalog, query) {
+        val source = pickerResults.ifEmpty { catalog }
+        source.filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) }
+            .distinctBy { it.id }
+            .take(60)
+    }
+    LaunchedEffect(playlist.id) {
+        onSearch("")
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add Titles to ${playlist.name}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = {
+                        query = it
+                        onSearch(it)
+                    },
+                    label = { Text("Search Movies, TV Shows, or Anime") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("collection_add_search_input"),
+                )
+                if (selectedIds.isNotEmpty()) {
+                    Text(
+                        text = "${selectedIds.size} selected",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 340.dp),
+                ) {
+                    if (candidates.isEmpty()) {
+                        Text(
+                            text = "No titles found. Try another search.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ext.mutedText,
+                            modifier = Modifier.padding(vertical = 16.dp),
+                        )
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            items(candidates, key = { it.id }) { entry ->
+                                val checked = entry.id in selectedIds
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            selectedIds = if (checked) {
+                                                selectedIds - entry.id
+                                            } else {
+                                                selectedIds + entry.id
+                                            }
+                                        }
+                                        .testTag("collection_add_entry_${entry.id}"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Checkbox(
+                                        checked = checked,
+                                        onCheckedChange = { isChecked ->
+                                            selectedIds = if (isChecked) {
+                                                selectedIds + entry.id
+                                            } else {
+                                                selectedIds - entry.id
+                                            }
+                                        },
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = entry.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = buildString {
+                                                append(entry.mediaType.label)
+                                                if (entry.releaseYear > 0) append(" · ${entry.releaseYear}")
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ext.mutedText,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(selectedIds.toList()) },
+                enabled = selectedIds.isNotEmpty(),
+                modifier = Modifier.testTag("collection_add_confirm_button"),
+            ) {
+                Text(if (selectedIds.isEmpty()) "Add Titles" else "Add ${selectedIds.size} Titles")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable
@@ -960,10 +1237,15 @@ private fun SavedCollectionGridCard(
     onRemoveSaved: () -> Unit,
 ) {
     val ext = LocalMonologColors.current
+    var menuExpanded by remember { mutableStateOf(false) }
+    Box {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onOpen)
+            .combinedClickable(
+                onClick = onOpen,
+                onLongClick = { menuExpanded = true },
+            )
             .testTag("saved_collection_card_${playlist.id}"),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -997,31 +1279,30 @@ private fun SavedCollectionGridCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(
-                        onClick = onShare,
-                        modifier = Modifier.testTag("share_collection_${playlist.id}"),
-                    ) {
-                        Icon(Icons.Outlined.Share, contentDescription = "Share ${playlist.name}", modifier = Modifier.size(18.dp))
-                    }
-                    IconButton(
-                        onClick = onRemoveSaved,
-                        modifier = Modifier.testTag("remove_saved_collection_${playlist.id}"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Bookmark,
-                            contentDescription = "Remove ${playlist.name} from saved",
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
             }
         }
+    }
+    DropdownMenu(
+        expanded = menuExpanded,
+        onDismissRequest = { menuExpanded = false },
+    ) {
+        DropdownMenuItem(
+            leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
+            text = { Text("Share Collection") },
+            onClick = {
+                menuExpanded = false
+                onShare()
+            },
+        )
+        DropdownMenuItem(
+            leadingIcon = { Icon(Icons.Outlined.Bookmark, contentDescription = null) },
+            text = { Text("Remove from Saved") },
+            onClick = {
+                menuExpanded = false
+                onRemoveSaved()
+            },
+        )
+    }
     }
 }
 
@@ -1035,10 +1316,15 @@ private fun SavedCollectionListCard(
     onRemoveSaved: () -> Unit,
 ) {
     val ext = LocalMonologColors.current
+    var menuExpanded by remember { mutableStateOf(false) }
+    Box {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onOpen)
+            .combinedClickable(
+                onClick = onOpen,
+                onLongClick = { menuExpanded = true },
+            )
             .testTag("saved_collection_card_${playlist.id}"),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -1068,18 +1354,29 @@ private fun SavedCollectionListCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(onClick = onShare) {
-                Icon(Icons.Outlined.Share, contentDescription = "Share ${playlist.name}", modifier = Modifier.size(18.dp))
-            }
-            IconButton(onClick = onRemoveSaved) {
-                Icon(
-                    imageVector = Icons.Outlined.Bookmark,
-                    contentDescription = "Remove ${playlist.name} from saved",
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-            }
         }
+    }
+    DropdownMenu(
+        expanded = menuExpanded,
+        onDismissRequest = { menuExpanded = false },
+    ) {
+        DropdownMenuItem(
+            leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
+            text = { Text("Share Collection") },
+            onClick = {
+                menuExpanded = false
+                onShare()
+            },
+        )
+        DropdownMenuItem(
+            leadingIcon = { Icon(Icons.Outlined.Bookmark, contentDescription = null) },
+            text = { Text("Remove from Saved") },
+            onClick = {
+                menuExpanded = false
+                onRemoveSaved()
+            },
+        )
+    }
     }
 }
 
@@ -1095,10 +1392,15 @@ private fun CollectionGridCard(
     onDelete: () -> Unit,
 ) {
     val ext = LocalMonologColors.current
+    var menuExpanded by remember { mutableStateOf(false) }
+    Box {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onOpen)
+            .combinedClickable(
+                onClick = onOpen,
+                onLongClick = { menuExpanded = true },
+            )
             .testTag("playlist_card_${playlist.id}"),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -1142,36 +1444,22 @@ private fun CollectionGridCard(
                     color = ext.mutedText,
                     maxLines = 1,
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (playlist.isPublic) {
-                        IconButton(
-                            onClick = onShare,
-                            modifier = Modifier.testTag("share_collection_${playlist.id}"),
-                        ) {
-                            Icon(Icons.Outlined.Share, contentDescription = "Share ${playlist.name}", modifier = Modifier.size(18.dp))
-                        }
-                    }
-                    IconButton(onClick = onTogglePublic) {
-                        Icon(
-                            imageVector = if (playlist.isPublic) Icons.Outlined.Public else Icons.Outlined.Lock,
-                            contentDescription = if (playlist.isPublic) "Make private" else "Make public",
-                            modifier = Modifier.size(18.dp),
-                            tint = if (playlist.isPublic) MaterialTheme.colorScheme.primary else ext.mutedText,
-                        )
-                    }
-                    IconButton(onClick = onEdit) {
-                        Icon(Icons.Outlined.Edit, contentDescription = "Edit ${playlist.name}", modifier = Modifier.size(18.dp))
-                    }
-                    IconButton(onClick = onDelete) {
-                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete ${playlist.name}", modifier = Modifier.size(18.dp))
-                    }
-                }
             }
         }
+    }
+    DropdownMenu(
+        expanded = menuExpanded,
+        onDismissRequest = { menuExpanded = false },
+    ) {
+        CollectionActionMenuItems(
+            playlist = playlist,
+            onShare = onShare,
+            onEdit = onEdit,
+            onTogglePublic = onTogglePublic,
+            onDelete = onDelete,
+            closeMenu = { menuExpanded = false },
+        )
+    }
     }
 }
 
@@ -1187,10 +1475,15 @@ private fun CollectionListCard(
     onDelete: () -> Unit,
 ) {
     val ext = LocalMonologColors.current
+    var menuExpanded by remember { mutableStateOf(false) }
+    Box {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onOpen)
+            .combinedClickable(
+                onClick = onOpen,
+                onLongClick = { menuExpanded = true },
+            )
             .testTag("playlist_card_${playlist.id}"),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -1232,26 +1525,21 @@ private fun CollectionListCard(
                     color = ext.mutedText,
                 )
             }
-            if (playlist.isPublic) {
-                IconButton(onClick = onShare) {
-                    Icon(Icons.Outlined.Share, contentDescription = "Share ${playlist.name}", modifier = Modifier.size(18.dp))
-                }
-            }
-            IconButton(onClick = onTogglePublic) {
-                Icon(
-                    imageVector = if (playlist.isPublic) Icons.Outlined.Public else Icons.Outlined.Lock,
-                    contentDescription = if (playlist.isPublic) "Make private" else "Make public",
-                    modifier = Modifier.size(18.dp),
-                    tint = if (playlist.isPublic) MaterialTheme.colorScheme.primary else ext.mutedText,
-                )
-            }
-            IconButton(onClick = onEdit) {
-                Icon(Icons.Outlined.Edit, contentDescription = "Edit ${playlist.name}", modifier = Modifier.size(18.dp))
-            }
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete ${playlist.name}", modifier = Modifier.size(18.dp))
-            }
         }
+    }
+    DropdownMenu(
+        expanded = menuExpanded,
+        onDismissRequest = { menuExpanded = false },
+    ) {
+        CollectionActionMenuItems(
+            playlist = playlist,
+            onShare = onShare,
+            onEdit = onEdit,
+            onTogglePublic = onTogglePublic,
+            onDelete = onDelete,
+            closeMenu = { menuExpanded = false },
+        )
+    }
     }
 }
 
