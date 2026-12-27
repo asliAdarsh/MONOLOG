@@ -210,6 +210,192 @@ data class ExploreFilterState(
         ).size
 }
 
+data class ExploreShowcaseCategory(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val filter: ExploreFilterState,
+)
+
+data class ExploreCarouselSection(
+    val category: ExploreShowcaseCategory,
+    val entries: List<MediaEntry> = emptyList(),
+    val isLoading: Boolean = false,
+    val errorMessage: String? = null,
+)
+
+data class ExploreCategoryPageState(
+    val category: ExploreShowcaseCategory? = null,
+    val entries: List<MediaEntry> = emptyList(),
+    val isLoading: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val canLoadMore: Boolean = false,
+    val errorMessage: String? = null,
+)
+
+fun defaultExploreShowcaseCategories(): List<ExploreShowcaseCategory> = listOf(
+    ExploreShowcaseCategory(
+        id = "trending_movies",
+        title = "Trending Movies",
+        subtitle = "What audiences are watching now",
+        filter = ExploreFilterState(selectedMediaType = MediaType.MOVIE, sortOrder = SortOrder.POPULAR),
+    ),
+    ExploreShowcaseCategory(
+        id = "trending_tv",
+        title = "Trending TV Shows",
+        subtitle = "Watercooler television this week",
+        filter = ExploreFilterState(selectedMediaType = MediaType.TV_SHOW, sortOrder = SortOrder.POPULAR),
+    ),
+    ExploreShowcaseCategory(
+        id = "trending_anime",
+        title = "Trending Anime",
+        subtitle = "Sakuga, shonen, and seasonal standouts",
+        filter = ExploreFilterState(selectedMediaType = MediaType.ANIME, sortOrder = SortOrder.POPULAR),
+    ),
+    ExploreShowcaseCategory(
+        id = "top_rated_movies",
+        title = "Top Rated Movies",
+        subtitle = "High-scoring cinema essentials",
+        filter = ExploreFilterState(
+            selectedMediaType = MediaType.MOVIE,
+            sortOrder = SortOrder.HIGHEST_RATED,
+            minRating = 7,
+        ),
+    ),
+    ExploreShowcaseCategory(
+        id = "top_rated_tv",
+        title = "Top Rated TV Shows",
+        subtitle = "Acclaimed episodic storytelling",
+        filter = ExploreFilterState(
+            selectedMediaType = MediaType.TV_SHOW,
+            sortOrder = SortOrder.HIGHEST_RATED,
+            minRating = 7,
+        ),
+    ),
+    ExploreShowcaseCategory(
+        id = "top_rated_anime",
+        title = "Top Rated Anime",
+        subtitle = "Highest-rated anime on MONOLOG",
+        filter = ExploreFilterState(
+            selectedMediaType = MediaType.ANIME,
+            sortOrder = SortOrder.HIGHEST_RATED,
+            minRating = 7,
+        ),
+    ),
+    ExploreShowcaseCategory(
+        id = "award_movies",
+        title = "Award-Winning Movies",
+        subtitle = "Festival and awards-season darlings",
+        filter = ExploreFilterState(
+            selectedMediaType = MediaType.MOVIE,
+            sortOrder = SortOrder.HIGHEST_RATED,
+            minRating = 8,
+        ),
+    ),
+    ExploreShowcaseCategory(
+        id = "award_tv",
+        title = "Award-Winning TV Shows",
+        subtitle = "Prestige dramas and celebrated series",
+        filter = ExploreFilterState(
+            selectedMediaType = MediaType.TV_SHOW,
+            sortOrder = SortOrder.HIGHEST_RATED,
+            minRating = 8,
+        ),
+    ),
+    ExploreShowcaseCategory(
+        id = "award_anime",
+        title = "Award-Winning Anime",
+        subtitle = "Fans and critics' standout anime",
+        filter = ExploreFilterState(
+            selectedMediaType = MediaType.ANIME,
+            selectedGenre = "Award Winning",
+            sortOrder = SortOrder.HIGHEST_RATED,
+        ),
+    ),
+    ExploreShowcaseCategory(
+        id = "genre_crime",
+        title = "Crime & Heists",
+        subtitle = "Detectives, syndicates, and conspiracies",
+        filter = ExploreFilterState(
+            selectedMediaType = MediaType.MOVIE,
+            selectedGenre = "Crime",
+            sortOrder = SortOrder.POPULAR,
+        ),
+    ),
+    ExploreShowcaseCategory(
+        id = "genre_psych_thriller",
+        title = "Psychological Thrillers",
+        subtitle = "Unreliable minds and slow-burn dread",
+        filter = ExploreFilterState(
+            selectedMediaType = MediaType.MOVIE,
+            selectedGenre = "Thriller",
+            sortOrder = SortOrder.POPULAR,
+        ),
+    ),
+    ExploreShowcaseCategory(
+        id = "genre_mystery",
+        title = "Mystery & Whodunits",
+        subtitle = "Clues, alibis, and twisting reveals",
+        filter = ExploreFilterState(
+            selectedMediaType = MediaType.MOVIE,
+            selectedGenre = "Mystery",
+            sortOrder = SortOrder.POPULAR,
+        ),
+    ),
+    ExploreShowcaseCategory(
+        id = "genre_scifi",
+        title = "Sci-Fi Worlds",
+        subtitle = "Futures, frontiers, and speculative fiction",
+        filter = ExploreFilterState(
+            selectedMediaType = MediaType.MOVIE,
+            selectedGenre = "Sci-Fi",
+            sortOrder = SortOrder.POPULAR,
+        ),
+    ),
+    ExploreShowcaseCategory(
+        id = "genre_drama",
+        title = "Drama",
+        subtitle = "Character studies and emotional weight",
+        filter = ExploreFilterState(
+            selectedMediaType = MediaType.MOVIE,
+            selectedGenre = "Drama",
+            sortOrder = SortOrder.POPULAR,
+        ),
+    ),
+    ExploreShowcaseCategory(
+        id = "genre_action",
+        title = "Action & Adventure",
+        subtitle = "High-stakes set pieces and journeys",
+        filter = ExploreFilterState(
+            selectedMediaType = MediaType.MOVIE,
+            selectedGenre = "Action",
+            sortOrder = SortOrder.POPULAR,
+        ),
+    ),
+)
+
+fun filterExploreShowcaseEntries(
+    source: List<MediaEntry>,
+    filter: ExploreFilterState,
+): List<MediaEntry> {
+    val genre = filter.selectedGenre
+    val minRating = filter.minRating
+    val matched = source.filter { entry ->
+        (filter.selectedMediaType == null || entry.mediaType == filter.selectedMediaType) &&
+            (genre == null || entry.genres.any { it.equals(genre, ignoreCase = true) }) &&
+            (minRating == null || (entry.voteAverage ?: 0.0) >= minRating)
+    }
+    return when (filter.sortOrder) {
+        SortOrder.POPULAR -> matched.sortedByDescending { it.popularity }
+        SortOrder.HIGHEST_RATED -> matched.sortedByDescending { it.voteAverage ?: 0.0 }
+        SortOrder.LATEST, SortOrder.YEAR_NEWEST -> matched.sortedByDescending { it.releaseYear }
+        SortOrder.YEAR_OLDEST -> matched.sortedBy { it.releaseYear }
+        SortOrder.LOWEST_RATED -> matched.sortedBy { it.voteAverage ?: Double.MAX_VALUE }
+        SortOrder.TITLE_AZ -> matched.sortedBy { it.title }
+        else -> matched
+    }
+}
+
 enum class StatusFilter(val label: String) {
     ALL("All"),
     WATCHING("Watching"),

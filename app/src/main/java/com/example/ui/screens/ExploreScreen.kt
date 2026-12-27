@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -30,6 +31,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -74,8 +76,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.data.model.ExploreCarouselSection
+import com.example.data.model.ExploreCategoryPageState
 import com.example.data.model.ExploreFilterState
 import com.example.data.model.ExploreSectionTab
+import com.example.data.model.ExploreShowcaseCategory
 import com.example.data.model.MediaEntry
 import com.example.data.model.MediaType
 import com.example.data.model.PlaylistCollection
@@ -108,6 +113,8 @@ fun ExploreScreen(
     noticeMessage: String?,
     sectionTab: ExploreSectionTab,
     showBannerCarousel: Boolean,
+    showcaseSections: List<ExploreCarouselSection>,
+    categoryPageState: ExploreCategoryPageState,
     publicCollections: List<PlaylistCollection>,
     publicReviews: List<PublicReviewItem>,
     reviewsSearchQuery: String,
@@ -120,6 +127,10 @@ fun ExploreScreen(
     onReviewsSearchQueryChange: (String) -> Unit,
     onOpenPublicProfile: (String) -> Unit,
     onOpenPublicCollection: (PlaylistCollection) -> Unit,
+    onOpenShowcaseCategory: (ExploreShowcaseCategory) -> Unit,
+    onRetryShowcaseCategory: () -> Unit,
+    onLoadMoreShowcaseCategory: () -> Unit,
+    onCloseShowcaseCategory: () -> Unit,
     onUpdateFilter: ((ExploreFilterState) -> ExploreFilterState) -> Unit,
     onResetFilters: () -> Unit,
     onLoadMore: () -> Unit,
@@ -132,6 +143,23 @@ fun ExploreScreen(
 ) {
     val ext = LocalMonologColors.current
     var showFullPageFilters by remember { mutableStateOf(false) }
+
+    if (categoryPageState.category != null) {
+        ExploreCategoryPageContent(
+            state = categoryPageState,
+            mediaStates = mediaStates,
+            playlists = playlists,
+            prefs = prefs,
+            onOpenDetail = onOpenDetail,
+            onStatusChange = onStatusChange,
+            onTogglePlaylist = onTogglePlaylist,
+            onLoadMore = onLoadMoreShowcaseCategory,
+            onRetry = onRetryShowcaseCategory,
+            onClose = onCloseShowcaseCategory,
+            modifier = modifier,
+        )
+        return
+    }
 
     Column(
         modifier = modifier
@@ -226,6 +254,8 @@ fun ExploreScreen(
                     mediaStates = mediaStates,
                     playlists = playlists,
                     prefs = prefs,
+                    showcaseSections = showcaseSections,
+                    onOpenShowcaseCategory = onOpenShowcaseCategory,
                     isLoading = isLoading,
                     isLoadingMore = isLoadingMore,
                     canLoadMore = canLoadMore,
@@ -286,6 +316,8 @@ private fun FilmsExploreContent(
     mediaStates: Map<String, UserMediaState>,
     playlists: List<PlaylistCollection>,
     prefs: UserPreferences,
+    showcaseSections: List<ExploreCarouselSection>,
+    onOpenShowcaseCategory: (ExploreShowcaseCategory) -> Unit,
     isLoading: Boolean,
     isLoadingMore: Boolean,
     canLoadMore: Boolean,
@@ -309,6 +341,9 @@ private fun FilmsExploreContent(
     val bannerItems = remember(entries) {
         entries.filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }.take(8)
     }
+    val showShowcase = filter.query.isBlank() &&
+        filter.activeFilterCount == 0 &&
+        filter.selectedMediaType == null
 
     @Composable
     fun ExploreHeaderItems() {
@@ -370,7 +405,27 @@ private fun FilmsExploreContent(
         }
     }
 
-    if (isLoading && entries.isEmpty()) {
+    if (showShowcase) {
+        LazyColumn(
+            modifier = modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            item(key = "explore_header") { ExploreHeaderItems() }
+            items(showcaseSections, key = { it.category.id }) { section ->
+                ExploreShowcaseCarousel(
+                    section = section,
+                    mediaStates = mediaStates,
+                    playlists = playlists,
+                    prefs = prefs,
+                    onOpenDetail = onOpenDetail,
+                    onStatusChange = onStatusChange,
+                    onTogglePlaylist = onTogglePlaylist,
+                    onSeeMore = { onOpenShowcaseCategory(section.category) },
+                )
+            }
+        }
+    } else if (isLoading && entries.isEmpty()) {
         Column(
             modifier = modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -487,6 +542,236 @@ private fun FilmsExploreContent(
             if (canLoadMore) {
                 item {
                     LoadMoreButton(isLoadingMore = isLoadingMore, onLoadMore = onLoadMore)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExploreShowcaseCarousel(
+    section: ExploreCarouselSection,
+    mediaStates: Map<String, UserMediaState>,
+    playlists: List<PlaylistCollection>,
+    prefs: UserPreferences,
+    onOpenDetail: (String) -> Unit,
+    onStatusChange: (String, StatusTag?) -> Unit,
+    onTogglePlaylist: (PlaylistCollection, String) -> Unit,
+    onSeeMore: () -> Unit,
+) {
+    val ext = LocalMonologColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("explore_carousel_${section.category.id}"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = section.category.title,
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Text(
+                    text = section.category.subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.mutedText,
+                )
+            }
+            TextButton(
+                onClick = onSeeMore,
+                modifier = Modifier.testTag("explore_see_more_${section.category.id}"),
+            ) {
+                Text("See More")
+            }
+        }
+        when {
+            section.isLoading -> Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                repeat(3) {
+                    Surface(
+                        modifier = Modifier
+                            .width(132.dp)
+                            .height(190.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, ext.hairlineBorder),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                        }
+                    }
+                }
+            }
+            section.entries.isEmpty() -> Text(
+                text = section.errorMessage ?: "No titles available in this category right now.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ext.mutedText,
+            )
+            else -> LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(end = 8.dp),
+            ) {
+                items(section.entries, key = { it.id }) { entry ->
+                    MediaGridCard(
+                        entry = entry,
+                        state = mediaStates[entry.id],
+                        playlists = playlists,
+                        grayscaleArtwork = prefs.grayscaleArtwork,
+                        compactDensity = prefs.compactDensity,
+                        hideRatings = prefs.hideRatingsOnCards,
+                        onClick = { onOpenDetail(entry.id) },
+                        onStatusChange = { tag -> onStatusChange(entry.id, tag) },
+                        onTogglePlaylist = { pl -> onTogglePlaylist(pl, entry.id) },
+                        modifier = Modifier.width(132.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExploreCategoryPageContent(
+    state: ExploreCategoryPageState,
+    mediaStates: Map<String, UserMediaState>,
+    playlists: List<PlaylistCollection>,
+    prefs: UserPreferences,
+    onOpenDetail: (String) -> Unit,
+    onStatusChange: (String, StatusTag?) -> Unit,
+    onTogglePlaylist: (PlaylistCollection, String) -> Unit,
+    onLoadMore: () -> Unit,
+    onRetry: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val category = state.category ?: return
+    val ext = LocalMonologColors.current
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+    ) {
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier.testTag("explore_category_back"),
+            ) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back to Explore")
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = category.title,
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+                Text(
+                    text = category.subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ext.mutedText,
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        when {
+            state.isLoading && state.entries.isEmpty() -> Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(30.dp))
+            }
+            state.entries.isEmpty() -> Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, ext.hairlineBorder),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = state.errorMessage ?: "No titles available in this category.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ext.mutedText,
+                        )
+                        Button(
+                            onClick = onRetry,
+                            modifier = Modifier.testTag("explore_category_retry"),
+                        ) {
+                            Text("Retry")
+                        }
+                    }
+                }
+            }
+            prefs.viewMode == ViewMode.GRID -> BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                val columns = when {
+                    maxWidth >= 900.dp -> 4
+                    maxWidth >= 600.dp -> 3
+                    else -> 2
+                }
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(columns),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (prefs.compactDensity) 8.dp else 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (prefs.compactDensity) 8.dp else 12.dp),
+                ) {
+                    items(state.entries, key = { it.id }) { entry ->
+                        MediaGridCard(
+                            entry = entry,
+                            state = mediaStates[entry.id],
+                            playlists = playlists,
+                            grayscaleArtwork = prefs.grayscaleArtwork,
+                            compactDensity = prefs.compactDensity,
+                            hideRatings = prefs.hideRatingsOnCards,
+                            onClick = { onOpenDetail(entry.id) },
+                            onStatusChange = { tag -> onStatusChange(entry.id, tag) },
+                            onTogglePlaylist = { pl -> onTogglePlaylist(pl, entry.id) },
+                        )
+                    }
+                    if (state.canLoadMore) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            LoadMoreButton(isLoadingMore = state.isLoadingMore, onLoadMore = onLoadMore)
+                        }
+                    }
+                }
+            }
+            else -> LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(if (prefs.compactDensity) 6.dp else 10.dp),
+            ) {
+                items(state.entries, key = { it.id }) { entry ->
+                    MediaRowItem(
+                        entry = entry,
+                        state = mediaStates[entry.id],
+                        playlists = playlists,
+                        grayscaleArtwork = prefs.grayscaleArtwork,
+                        compactDensity = prefs.compactDensity,
+                        hideRatings = prefs.hideRatingsOnCards,
+                        onClick = { onOpenDetail(entry.id) },
+                        onStatusChange = { tag -> onStatusChange(entry.id, tag) },
+                        onTogglePlaylist = { pl -> onTogglePlaylist(pl, entry.id) },
+                    )
+                }
+                if (state.canLoadMore) {
+                    item {
+                        LoadMoreButton(isLoadingMore = state.isLoadingMore, onLoadMore = onLoadMore)
+                    }
                 }
             }
         }

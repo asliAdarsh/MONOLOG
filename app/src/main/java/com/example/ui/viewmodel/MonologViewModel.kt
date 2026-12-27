@@ -12,8 +12,11 @@ import com.example.data.model.DiscussionComment
 import com.example.data.model.DiscussionSortMode
 import com.example.data.model.DiscussionThread
 import com.example.data.model.DuplicateStrategy
+import com.example.data.model.ExploreCarouselSection
+import com.example.data.model.ExploreCategoryPageState
 import com.example.data.model.ExploreFilterState
 import com.example.data.model.ExploreSectionTab
+import com.example.data.model.ExploreShowcaseCategory
 import com.example.data.model.ImportPreview
 import com.example.data.model.JsonImportPreview
 import com.example.data.model.LibrarySnapshot
@@ -34,6 +37,8 @@ import com.example.data.model.StatusTag
 import com.example.data.model.UserMediaState
 import com.example.data.model.UserPreferences
 import com.example.data.model.ViewMode
+import com.example.data.model.defaultExploreShowcaseCategories
+import com.example.data.model.filterExploreShowcaseEntries
 import com.example.data.remote.AiSearchRepository
 import com.example.data.remote.AppUpdateUiState
 import com.example.data.remote.ByokKeyVault
@@ -209,6 +214,14 @@ class MonologViewModel(
     private val _exploreNotice = MutableStateFlow<String?>(null)
     val exploreNotice: StateFlow<String?> = _exploreNotice.asStateFlow()
 
+    private val _exploreShowcase = MutableStateFlow(
+        defaultExploreShowcaseCategories().map { ExploreCarouselSection(it, isLoading = true) },
+    )
+    val exploreShowcase: StateFlow<List<ExploreCarouselSection>> = _exploreShowcase.asStateFlow()
+
+    private val _exploreCategoryPage = MutableStateFlow(ExploreCategoryPageState())
+    val exploreCategoryPage: StateFlow<ExploreCategoryPageState> = _exploreCategoryPage.asStateFlow()
+
     private val _aiFilter = MutableStateFlow(ExploreFilterState())
     val aiFilter: StateFlow<ExploreFilterState> = _aiFilter.asStateFlow()
 
@@ -334,6 +347,9 @@ class MonologViewModel(
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
     private var exploreJob: Job? = null
+    private var exploreShowcaseJob: Job? = null
+    private var exploreCategoryJob: Job? = null
+    private var exploreCategoryPageNumber: Int = 1
     private var discussionSearchJob: Job? = null
     private var aiSearchJob: Job? = null
     private var unifiedSearchJob: Job? = null
@@ -398,6 +414,7 @@ class MonologViewModel(
             .launchIn(viewModelScope)
 
         refreshExploreFeed(debounce = false)
+        refreshExploreShowcase()
     }
 
     fun selectTab(tab: MainTab) {
@@ -545,6 +562,109 @@ class MonologViewModel(
             _canLoadMoreExplore.value = !prefs.offlineModeEnabled && result.entries.isNotEmpty()
             _isExploreLoading.value = false
         }
+    }
+
+    fun refreshExploreShowcase() {
+        exploreShowcaseJob?.cancel()
+        exploreShowcaseJob = viewModelScope.launch {
+            val prefs = preferences.value
+            val categories = defaultExploreShowcaseCategories()
+            _exploreShowcase.value = categories.map { ExploreCarouselSection(it, isLoading = true) }
+            val sections = coroutineScope {
+                categories.map { category ->
+                    async {
+                        val result = runCatching {
+                            catalogRepository.loadCatalogPage(
+                                filter = category.filter,
+                                page = 1,
+                                defaultSort = prefs.defaultSort,
+                                offlineMode = prefs.offlineModeEnabled,
+                            )
+                        }.getOrNull()
+                        val source = if (prefs.offlineModeEnabled) cachedMedia.value else result?.entries.orEmpty()
+                        val entries = filterExploreShowcaseEntries(source, category.filter).take(12)
+                        ExploreCarouselSection(
+                            category = category,
+                            entries = entries,
+                            isLoading = false,
+                            errorMessage = if (entries.isEmpty()) {
+                                result?.warningMessage ?: "No titles available in this category right now."
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }.awaitAll()
+            }
+            _exploreShowcase.value = sections
+        }
+    }
+
+    fun openExploreCategory(category: ExploreShowcaseCategory) {
+        exploreCategoryJob?.cancel()
+        exploreCategoryPageNumber = 1
+        _exploreCategoryPage.value = ExploreCategoryPageState(category = category, isLoading = true)
+        exploreCategoryJob = viewModelScope.launch {
+            val prefs = preferences.value
+            val result = runCatching {
+                catalogRepository.loadCatalogPage(
+                    filter = category.filter,
+                    page = 1,
+                    defaultSort = prefs.defaultSort,
+                    offlineMode = prefs.offlineModeEnabled,
+                )
+            }.getOrNull()
+            val source = if (prefs.offlineModeEnabled) cachedMedia.value else result?.entries.orEmpty()
+            val entries = filterExploreShowcaseEntries(source, category.filter)
+            _exploreCategoryPage.value = ExploreCategoryPageState(
+                category = category,
+                entries = entries,
+                isLoading = false,
+                canLoadMore = !prefs.offlineModeEnabled && result?.entries.orEmpty().isNotEmpty(),
+                errorMessage = if (entries.isEmpty()) {
+                    result?.warningMessage ?: "No titles found in this category."
+                } else {
+                    null
+                },
+            )
+        }
+    }
+
+    fun loadMoreExploreCategory() {
+        val current = _exploreCategoryPage.value
+        val category = current.category ?: return
+        if (current.isLoading || current.isLoadingMore || !current.canLoadMore) return
+        exploreCategoryJob = viewModelScope.launch {
+            _exploreCategoryPage.value = current.copy(isLoadingMore = true)
+            val prefs = preferences.value
+            val nextPage = exploreCategoryPageNumber + 1
+            val result = runCatching {
+                catalogRepository.loadCatalogPage(
+                    filter = category.filter,
+                    page = nextPage,
+                    defaultSort = prefs.defaultSort,
+                    offlineMode = false,
+                )
+            }.getOrNull()
+            val incoming = filterExploreShowcaseEntries(result?.entries.orEmpty(), category.filter)
+            if (incoming.isEmpty()) {
+                _exploreCategoryPage.value = _exploreCategoryPage.value.copy(
+                    isLoadingMore = false,
+                    canLoadMore = false,
+                )
+            } else {
+                exploreCategoryPageNumber = nextPage
+                _exploreCategoryPage.value = _exploreCategoryPage.value.copy(
+                    entries = (current.entries + incoming).distinctBy { it.id },
+                    isLoadingMore = false,
+                )
+            }
+        }
+    }
+
+    fun closeExploreCategory() {
+        exploreCategoryJob?.cancel()
+        _exploreCategoryPage.value = ExploreCategoryPageState()
     }
 
     fun loadNextExplorePage() {
@@ -1480,8 +1600,9 @@ class MonologViewModel(
             ) {
                 pushCurrentPublicProfile(next)
             }
-            if (prev.offlineModeEnabled && !next.offlineModeEnabled) {
+            if (prev.offlineModeEnabled != next.offlineModeEnabled) {
                 refreshExploreFeed(debounce = false)
+                refreshExploreShowcase()
             }
         }
     }
@@ -1675,6 +1796,7 @@ class MonologViewModel(
             catalogRepository.clearLocalCatalogCache()
             _statusBanner.value = "Local metadata cache cleared"
             refreshExploreFeed(debounce = false)
+            refreshExploreShowcase()
         }
     }
 
