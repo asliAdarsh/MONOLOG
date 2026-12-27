@@ -82,6 +82,7 @@ data class PlaylistCollection(
     val ownerName: String = "",
     val ownerHandle: String = "",
     val posterUrls: List<String> = emptyList(),
+    val saveCount: Int = 0,
 )
 
 data class DiscussionThread(

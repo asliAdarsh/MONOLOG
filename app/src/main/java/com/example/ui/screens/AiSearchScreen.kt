@@ -1004,7 +1004,7 @@ private fun SearchCollectionCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "${collection.mediaIds.size} titles",
+                        text = "${collection.mediaIds.size} titles · ${collection.saveCount} saves",
                         style = MaterialTheme.typography.labelSmall,
                         color = ext.mutedText,
                     )

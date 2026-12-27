@@ -48,6 +48,7 @@ data class SavedCollectionEntity(
     val ownerHandle: String,
     val savedAtEpochMs: Long,
     val updatedAtEpochMs: Long,
+    val saveCount: Int = 0,
 )
 
 @Entity(tableName = "discussions")

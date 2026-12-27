@@ -127,6 +127,7 @@ class MonologSyncRepository(
                     ownerName = e.ownerName,
                     ownerHandle = e.ownerHandle,
                     posterUrls = e.posterUrlsSerialized.split(SAVED_LIST_SEP).filter { it.isNotBlank() },
+                    saveCount = e.saveCount.coerceAtLeast(0),
                 )
             }
         }
@@ -478,8 +479,39 @@ class MonologSyncRepository(
                 ownerHandle = collection.ownerHandle.ifBlank { "@monolog" }.take(32),
                 savedAtEpochMs = now,
                 updatedAtEpochMs = collection.updatedAtEpochMs,
+                saveCount = collection.saveCount.coerceAtLeast(0),
             ),
         )
+    }
+
+    suspend fun updatePublicCollectionSaveCount(
+        collectionId: String,
+        increment: Boolean,
+    ): Result<Int> {
+        val docId = sanitizeDocId(collectionId)
+        val path = "publicCollections/$docId"
+        return try {
+            requireUserId()
+            val docRef = db.collection("publicCollections").document(docId)
+            val nextCount = db.runTransaction { tx ->
+                val snapshot = tx.get(docRef)
+                if (!snapshot.exists()) return@runTransaction null
+                val current = snapshot.getLong("saveCount") ?: 0L
+                val next = (current + if (increment) 1L else -1L).coerceAtLeast(0L)
+                tx.update(docRef, "saveCount", next)
+                next
+            }.await()
+            if (nextCount == null) {
+                Result.failure(IllegalStateException("This public collection is no longer available."))
+            } else {
+                Result.success(nextCount.toInt())
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
     }
 
     suspend fun deleteSavedCollection(collectionId: String): Result<Unit> = runCatching {
@@ -1298,6 +1330,7 @@ class MonologSyncRepository(
                         ownerName = r.ownerName.ifBlank { "Archivist" },
                         ownerHandle = r.ownerHandle.ifBlank { "@monolog" },
                         posterUrls = r.posterUrls.filter { isSafeHttpsUrl(it) }.take(4),
+                        saveCount = r.saveCount.coerceAtLeast(0L).toInt(),
                     )
                 }
             }
@@ -1330,9 +1363,15 @@ class MonologSyncRepository(
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
             if (docRef.get().await().exists()) {
+                // Owner edits never overwrite the community save counter.
                 docRef.update(baseMap).await()
             } else {
-                docRef.set(baseMap + ("createdAt" to FieldValue.serverTimestamp())).await()
+                docRef.set(
+                    baseMap + mapOf(
+                        "saveCount" to 0L,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                    ),
+                ).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {

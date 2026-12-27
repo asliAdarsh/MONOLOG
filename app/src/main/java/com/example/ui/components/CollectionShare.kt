@@ -27,7 +27,7 @@ fun sharePublicCollection(
         mediaById[id]?.title?.takeIf { it.isNotBlank() }
     }.distinct()
     builder.appendLine()
-    builder.appendLine("${collection.mediaIds.size} titles in this collection:")
+    builder.appendLine("${collection.mediaIds.size} titles · ${collection.saveCount} saves:")
     if (mediaTitles.isNotEmpty()) {
         mediaTitles.take(12).forEach { title -> builder.appendLine("• $title") }
         if (mediaTitles.size > 12) builder.appendLine("+ ${mediaTitles.size - 12} more")

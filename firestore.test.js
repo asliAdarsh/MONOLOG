@@ -461,6 +461,43 @@ test("Public collections and reviews allow signed-in reads and enforce owner wri
       updatedAt: new Date(Date.now() - 500),
     })
   );
+  await assertSucceeds(
+    bobDb.collection("publicCollections").doc("pl_noir").update({
+      saveCount: 1,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("publicCollections").doc("pl_noir").update({
+      saveCount: 2,
+    })
+  );
+  await assertFails(
+    bobDb.collection("publicCollections").doc("pl_noir").update({
+      saveCount: 4,
+    })
+  );
+  await assertFails(
+    bobDb.collection("publicCollections").doc("pl_noir").update({
+      saveCount: -1,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("publicCollections").doc("pl_noir").update({
+      saveCount: 1,
+    })
+  );
+  await assertFails(
+    bobDb.collection("publicCollections").doc("pl_noir").update({
+      name: "Stolen",
+      saveCount: 2,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("publicCollections").doc("pl_noir").update({
+      name: "Midnight Noir — Director's Cut",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
   await assertFails(bobDb.collection("publicCollections").doc("pl_noir").delete());
 
   // Public Review
