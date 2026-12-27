@@ -45,6 +45,8 @@ import com.example.data.remote.MonologAppUpdateController
 import com.example.data.remote.MonologSyncRepository
 import com.example.data.remote.PortabilityService
 import com.example.data.remote.isSafeExternalMediaUrl
+import com.example.data.remote.isValidHandleKey
+import com.example.data.remote.profileHandleUpdateKey
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
@@ -1382,9 +1384,16 @@ class MonologViewModel(
             var finalHandle = prev.handle
             val email = Firebase.auth.currentUser?.email.orEmpty()
             val cleanInput = handleInput.trim()
-            if (cleanInput.isNotBlank() && !cleanInput.equals(prev.handle, ignoreCase = true) && !cleanInput.equals(prev.handle.removePrefix("@"), ignoreCase = true)) {
-                if (!prev.offlineModeEnabled && email.isNotBlank()) {
-                    val claimRes = syncRepository.claimUsernameHandle(cleanInput, email, prev.handle)
+            val handleUpdateKey = profileHandleUpdateKey(cleanInput, prev.handle)
+            if (handleUpdateKey != null) {
+                if (!isValidHandleKey(handleUpdateKey)) {
+                    val err = IllegalArgumentException("Username must be 2–32 characters using letters, numbers, '.', '_', or '-'.")
+                    _statusBanner.value = err.localizedMessage
+                    onResult(Result.failure(err))
+                    return@launch
+                }
+                if (!prev.offlineModeEnabled) {
+                    val claimRes = syncRepository.claimUsernameHandle(handleUpdateKey, email, prev.handle)
                     if (claimRes.isFailure) {
                         val err = claimRes.exceptionOrNull() ?: IllegalStateException("Could not claim username.")
                         _statusBanner.value = err.localizedMessage ?: "Username is unavailable."
@@ -1393,7 +1402,7 @@ class MonologViewModel(
                     }
                     finalHandle = claimRes.getOrThrow()
                 } else {
-                    finalHandle = "@${cleanInput.removePrefix("@").lowercase().replace(Regex("[^a-z0-9._-]"), "").take(32)}"
+                    finalHandle = "@$handleUpdateKey"
                 }
             }
             val next = prev.copy(
@@ -1405,11 +1414,21 @@ class MonologViewModel(
                 bannerDataOrUrl = safeBanner,
                 profileFrameStyle = frameStyle,
             )
-            syncRepository.savePreferences(next)
+            val saveResult = syncRepository.savePreferences(next)
+            if (saveResult.isFailure) {
+                val err = saveResult.exceptionOrNull() ?: IllegalStateException("Profile saved locally; cloud sync is pending.")
+                _statusBanner.value = "Profile saved on this device; cloud sync is pending: ${err.localizedMessage ?: "offline"}"
+                onResult(Result.success(Unit))
+                return@launch
+            }
             if (!next.offlineModeEnabled) {
                 pushCurrentPublicProfile(next)
             }
-            _statusBanner.value = "Profile look updated"
+            _statusBanner.value = if (handleUpdateKey != null && finalHandle != prev.handle) {
+                "Profile and username updated"
+            } else {
+                "Profile look updated"
+            }
             onResult(Result.success(Unit))
         }
     }

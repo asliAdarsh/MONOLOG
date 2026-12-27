@@ -50,6 +50,13 @@ fun normalizeHandleKey(raw: String): String =
 fun isValidHandleKey(handleKey: String): Boolean =
     HANDLE_KEY_PATTERN.matches(handleKey)
 
+/** Returns the normalized handle key that should be claimed, or null if unchanged. */
+fun profileHandleUpdateKey(handleInput: String, currentHandle: String): String? {
+    val nextKey = normalizeHandleKey(handleInput)
+    if (nextKey.isBlank()) return null
+    return nextKey.takeIf { it != normalizeHandleKey(currentHandle) }
+}
+
 object PendingUsernameStore {
     private val pendingByEmail = ConcurrentHashMap<String, String>()
 
