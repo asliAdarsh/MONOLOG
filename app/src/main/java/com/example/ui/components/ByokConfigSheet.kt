@@ -101,6 +101,7 @@ fun ByokConfigSheet(
     var apiKeyInput by remember { mutableStateOf("") }
     var revealKey by remember { mutableStateOf(false) }
     var useCustomModelId by remember { mutableStateOf(false) }
+    var pendingDeleteProvider by remember { mutableStateOf<ByokProvider?>(null) }
 
     val hasSavedKey = selectedProvider in configuredProviders
 
@@ -347,10 +348,7 @@ fun ByokConfigSheet(
 
                 if (hasSavedKey) {
                     OutlinedButton(
-                        onClick = {
-                            onDeleteKey(selectedProvider)
-                            apiKeyInput = ""
-                        },
+                        onClick = { pendingDeleteProvider = selectedProvider },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
@@ -557,5 +555,19 @@ fun ByokConfigSheet(
                 )
             }
         }
+    }
+
+    pendingDeleteProvider?.let { provider ->
+        ConfirmDeleteDialog(
+            title = "Remove API key?",
+            message = "The saved ${provider.shortLabel} API key will be deleted from this device.",
+            confirmLabel = "Remove Key",
+            onConfirm = {
+                pendingDeleteProvider = null
+                onDeleteKey(provider)
+                apiKeyInput = ""
+            },
+            onDismiss = { pendingDeleteProvider = null },
+        )
     }
 }

@@ -50,7 +50,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,6 +71,7 @@ import com.example.data.model.SortOrder
 import com.example.data.model.StatusTag
 import com.example.data.model.UserPreferences
 import com.example.data.model.ViewMode
+import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DropdownSelector
 import com.example.ui.components.EditorialPoster
 import com.example.ui.components.HairlineBadge
@@ -498,6 +502,7 @@ fun BackupsSheet(
 ) {
     val ext = LocalMonologColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var pendingDeleteSnapshot by remember { mutableStateOf<LibrarySnapshot?>(null) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -589,7 +594,7 @@ fun BackupsSheet(
                             IconButton(onClick = { onRestoreSnapshot(snap) }) {
                                 Icon(Icons.Outlined.Restore, contentDescription = "Restore ${snap.label}")
                             }
-                            IconButton(onClick = { onDeleteSnapshot(snap.id) }) {
+                            IconButton(onClick = { pendingDeleteSnapshot = snap }) {
                                 Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete ${snap.label}")
                             }
                         }
@@ -597,6 +602,19 @@ fun BackupsSheet(
                 }
             }
         }
+    }
+
+    pendingDeleteSnapshot?.let { snapshot ->
+        ConfirmDeleteDialog(
+            title = "Delete snapshot?",
+            message = "\"${snapshot.label}\" and its saved backup data will be permanently removed.",
+            confirmLabel = "Delete Snapshot",
+            onConfirm = {
+                pendingDeleteSnapshot = null
+                onDeleteSnapshot(snapshot.id)
+            },
+            onDismiss = { pendingDeleteSnapshot = null },
+        )
     }
 }
 
