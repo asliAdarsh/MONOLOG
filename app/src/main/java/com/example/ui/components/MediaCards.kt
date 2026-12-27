@@ -96,6 +96,7 @@ fun MediaGridCard(
     onStatusChange: (StatusTag?) -> Unit,
     onTogglePlaylist: (PlaylistCollection) -> Unit,
     modifier: Modifier = Modifier,
+    onLongPressOverride: (() -> Unit)? = null,
 ) {
     val ext = LocalMonologColors.current
     val context = LocalContext.current
@@ -107,7 +108,7 @@ fun MediaGridCard(
             .fillMaxWidth()
             .combinedClickable(
                 onClick = onClick,
-                onLongClick = { menuExpanded = true },
+                onLongClick = { if (onLongPressOverride != null) onLongPressOverride() else menuExpanded = true },
             )
             .testTag("media_card_${entry.id}"),
         shape = RoundedCornerShape(12.dp),
@@ -254,6 +255,7 @@ fun MediaRowItem(
     onTogglePlaylist: (PlaylistCollection) -> Unit,
     modifier: Modifier = Modifier,
     trailingContent: (@Composable () -> Unit)? = null,
+    onLongPressOverride: (() -> Unit)? = null,
 ) {
     val ext = LocalMonologColors.current
     val context = LocalContext.current
@@ -264,7 +266,7 @@ fun MediaRowItem(
             .fillMaxWidth()
             .combinedClickable(
                 onClick = onClick,
-                onLongClick = { menuExpanded = true },
+                onLongClick = { if (onLongPressOverride != null) onLongPressOverride() else menuExpanded = true },
             )
             .testTag("media_row_${entry.id}"),
         shape = RoundedCornerShape(12.dp),
