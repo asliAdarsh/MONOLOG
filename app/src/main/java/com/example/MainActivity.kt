@@ -268,6 +268,8 @@ private fun MonologAppShell(
     val isExploreLoadingMore by viewModel.isExploreLoadingMore.collectAsStateWithLifecycle()
     val canLoadMoreExplore by viewModel.canLoadMoreExplore.collectAsStateWithLifecycle()
     val exploreNotice by viewModel.exploreNotice.collectAsStateWithLifecycle()
+    val exploreShowcase by viewModel.exploreShowcase.collectAsStateWithLifecycle()
+    val exploreCategoryPage by viewModel.exploreCategoryPage.collectAsStateWithLifecycle()
     val aiFilter by viewModel.aiFilter.collectAsStateWithLifecycle()
     val aiQuery by viewModel.aiQuery.collectAsStateWithLifecycle()
     val aiSearchState by viewModel.aiSearchState.collectAsStateWithLifecycle()
@@ -490,6 +492,8 @@ private fun MonologAppShell(
                                 noticeMessage = exploreNotice,
                                 sectionTab = exploreSectionTab,
                                 showBannerCarousel = showBannerCarousel,
+                                showcaseSections = exploreShowcase,
+                                categoryPageState = exploreCategoryPage,
                                 publicCollections = publicCollections,
                                 publicReviews = publicReviews,
                                 reviewsSearchQuery = reviewsSearchQuery,
@@ -502,6 +506,12 @@ private fun MonologAppShell(
                                 onReviewsSearchQueryChange = viewModel::setReviewsSearchQuery,
                                 onOpenPublicProfile = { viewModel.openPublicProfile(it) },
                                 onOpenPublicCollection = { viewModel.openPublicCollection(it) },
+                                onOpenShowcaseCategory = viewModel::openExploreCategory,
+                                onRetryShowcaseCategory = {
+                                    exploreCategoryPage.category?.let(viewModel::openExploreCategory)
+                                },
+                                onLoadMoreShowcaseCategory = viewModel::loadMoreExploreCategory,
+                                onCloseShowcaseCategory = viewModel::closeExploreCategory,
                                 onUpdateFilter = viewModel::updateExploreFilter,
                                 onResetFilters = viewModel::resetExploreFilters,
                                 onLoadMore = viewModel::loadNextExplorePage,
