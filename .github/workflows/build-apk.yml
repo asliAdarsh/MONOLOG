@@ -2,8 +2,11 @@ name: Build MONOLOG Debug APK
 
 on:
   push:
-      tags:
-        - 'v*'
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - '.github/**'
   workflow_dispatch:
 
 permissions:
