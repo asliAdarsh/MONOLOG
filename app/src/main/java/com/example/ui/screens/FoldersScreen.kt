@@ -90,6 +90,7 @@ import com.example.ui.components.CollectionPosterMosaic
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DropdownSelector
 import com.example.ui.components.HairlineBadge
+import com.example.ui.components.headerSwipe
 import com.example.ui.components.MediaGridCard
 import com.example.ui.components.MediaRowItem
 import com.example.ui.components.MonogramAvatar
@@ -167,6 +168,12 @@ fun FoldersScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .headerSwipe(
+                    index = sectionTab,
+                    count = 4,
+                    enabled = activeView == ActiveCollectionView.Root,
+                    onIndexChange = { sectionTab = it },
+                )
                 .padding(horizontal = 16.dp),
         ) {
             Spacer(modifier = Modifier.height(10.dp))

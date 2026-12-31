@@ -92,6 +92,7 @@ import com.example.data.model.ViewMode
 import com.example.ui.components.CollectionPosterMosaic
 import com.example.ui.components.FullPageFilterDialog
 import com.example.ui.components.HairlineBadge
+import com.example.ui.components.headerSwipe
 import com.example.ui.components.MediaGridCard
 import com.example.ui.components.MediaRowItem
 import com.example.ui.components.MonogramAvatar
@@ -166,6 +167,11 @@ fun ExploreScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .headerSwipe(
+                index = sectionTab.ordinal,
+                count = ExploreSectionTab.entries.size,
+                onIndexChange = { onSelectSectionTab(ExploreSectionTab.entries[it]) },
+            )
             .padding(horizontal = 16.dp),
     ) {
         Spacer(modifier = Modifier.height(10.dp))

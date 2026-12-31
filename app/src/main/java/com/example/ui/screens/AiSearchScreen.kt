@@ -78,6 +78,7 @@ import com.example.data.model.UserMediaState
 import com.example.data.model.UserPreferences
 import com.example.ui.components.CollectionPosterMosaic
 import com.example.ui.components.CollapsibleFiltersPanel
+import com.example.ui.components.headerSwipe
 import com.example.ui.components.EditorialPoster
 import com.example.ui.components.HairlineBadge
 import com.example.ui.components.MediaRowItem
@@ -104,7 +105,7 @@ fun AiSearchScreen(
     unifiedPeopleResults: List<ArtistProfile>,
     isUnifiedSearching: Boolean,
     searchHistory: List<String>,
-    searchMediaType: MediaType?,
+    searchFilter: ExploreFilterState,
     savedCollectionIds: Set<String>,
     currentUserId: String,
     catalog: List<MediaEntry>,
@@ -126,7 +127,8 @@ fun AiSearchScreen(
     onSelectSearchHistory: (String) -> Unit,
     onRemoveSearchHistory: (String) -> Unit,
     onClearSearchHistory: () -> Unit,
-    onSelectSearchMediaType: (MediaType?) -> Unit,
+    onUpdateSearchFilter: ((ExploreFilterState) -> ExploreFilterState) -> Unit,
+    onResetSearchFilters: () -> Unit,
     onToggleSavedCollection: (PlaylistCollection) -> Unit,
     onQueryChange: (String) -> Unit,
     onRunSearch: (String?) -> Unit,
@@ -144,6 +146,7 @@ fun AiSearchScreen(
 ) {
     val ext = LocalMonologColors.current
     var filtersExpanded by remember { mutableStateOf(false) }
+    var searchFiltersExpanded by remember { mutableStateOf(false) }
 
     val matchingReviews = remember(unifiedQuery, publicReviews) {
         val q = unifiedQuery.trim().lowercase()
@@ -177,7 +180,7 @@ fun AiSearchScreen(
         }
     }
 
-    val displayFilms = remember(unifiedQuery, unifiedFilmResults, catalog, searchMediaType) {
+    val displayFilms = remember(unifiedQuery, unifiedFilmResults, catalog, searchFilter) {
         val source = if (unifiedQuery.isBlank()) {
             catalog
         } else if (unifiedFilmResults.isNotEmpty()) {
@@ -191,8 +194,15 @@ fun AiSearchScreen(
                     it.platform.lowercase().contains(q)
             }
         }
-        val typed = if (searchMediaType == null) source else source.filter { it.mediaType == searchMediaType }
-        if (unifiedQuery.isBlank()) typed.take(30) else typed
+        val filtered = source.filter { entry ->
+            (searchFilter.selectedMediaType == null || entry.mediaType == searchFilter.selectedMediaType) &&
+                (searchFilter.selectedGenre == null || entry.genres.any { it.equals(searchFilter.selectedGenre, ignoreCase = true) }) &&
+                (searchFilter.selectedPlatform == null || entry.platform.equals(searchFilter.selectedPlatform, ignoreCase = true)) &&
+                (searchFilter.minRating == null || (entry.voteAverage ?: 0.0) >= searchFilter.minRating) &&
+                (searchFilter.yearFrom == null || entry.releaseYear >= searchFilter.yearFrom) &&
+                (searchFilter.yearTo == null || entry.releaseYear <= searchFilter.yearTo)
+        }
+        if (unifiedQuery.isBlank()) filtered.take(30) else filtered
     }
 
     val displayPeople = remember(unifiedPeopleResults, categoryTab) {
@@ -259,6 +269,11 @@ fun AiSearchScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .headerSwipe(
+                index = hubMode.ordinal,
+                count = SearchHubMode.entries.size,
+                onIndexChange = { onSelectHubMode(SearchHubMode.entries[it]) },
+            )
             .padding(horizontal = 16.dp),
     ) {
         Spacer(modifier = Modifier.height(10.dp))
@@ -354,27 +369,15 @@ fun AiSearchScreen(
 
             if (categoryTab == SearchCategoryTab.FILMS) {
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    (listOf<MediaType?>(null) + MediaType.entries).forEach { type ->
-                        val selected = searchMediaType == type
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onSelectSearchMediaType(type) },
-                            label = { Text(type?.label ?: "All Types", style = MaterialTheme.typography.labelSmall) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                            ),
-                            modifier = Modifier.testTag("search_media_type_${type?.name?.lowercase() ?: "all"}"),
-                        )
-                    }
-                }
+                CollapsibleFiltersPanel(
+                    filter = searchFilter,
+                    expanded = searchFiltersExpanded,
+                    onToggleExpanded = { searchFiltersExpanded = !searchFiltersExpanded },
+                    onUpdateFilter = onUpdateSearchFilter,
+                    onReset = onResetSearchFilters,
+                    includeSortOrder = true,
+                    includeMediaTypeSelector = true,
+                )
             }
 
             if (isUnifiedSearching) {

@@ -36,6 +36,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -117,6 +118,7 @@ fun TitleDetailSheet(
     var collectionMenuExpanded by remember { mutableStateOf(false) }
     var showDeleteReviewConfirm by remember { mutableStateOf(false) }
     var pendingRemoveFromCollection by remember { mutableStateOf<PlaylistCollection?>(null) }
+    var showAddToCollectionPicker by remember { mutableStateOf(false) }
 
     val relatedIds = remember(entry.relatedItems) { entry.relatedItems.map { it.id }.toSet() }
     val similarEntries = remember(entry.id, entry.similarIds, mediaById, relatedIds) {
@@ -136,6 +138,7 @@ fun TitleDetailSheet(
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
+        Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -832,6 +835,26 @@ fun TitleDetailSheet(
 
             Spacer(modifier = Modifier.height(28.dp))
         }
+        FloatingActionButton(
+            onClick = { showAddToCollectionPicker = true },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(20.dp)
+                .testTag("title_add_to_collection_fab"),
+        ) {
+            Icon(Icons.Outlined.Add, contentDescription = "Add to collection")
+        }
+        }
+    }
+
+    if (showAddToCollectionPicker) {
+        AddToCollectionDialog(
+            media = entry,
+            playlists = playlists,
+            onTogglePlaylist = onTogglePlaylist,
+            onCreateCollection = { name, _ -> onCreatePlaylistWithMedia(name) },
+            onDismiss = { showAddToCollectionPicker = false },
+        )
     }
 
     if (showDeleteReviewConfirm) {

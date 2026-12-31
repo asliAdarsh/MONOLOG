@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,6 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
@@ -99,6 +102,7 @@ import com.example.data.model.UserPreferences
 import com.example.ui.components.ByokConfigSheet
 import com.example.ui.components.ChangePasswordDialog
 import com.example.ui.components.HairlineBadge
+import com.example.ui.components.headerSwipe
 import com.example.ui.components.MonogramAvatar
 import com.example.ui.components.ProfileBannerImage
 import com.example.ui.theme.LocalMonologColors
@@ -107,6 +111,15 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 private enum class PendingDocumentReadKind { JSON_BACKUP, ADDON_IMPORT }
+
+private enum class MorePage(val label: String) {
+    PROFILE("Profile"),
+    ACCOUNT("Account"),
+    APPEARANCE("Appearance"),
+    AI("AI & Providers"),
+    IMPORT_EXPORT("Import / Export"),
+    ABOUT("About"),
+}
 
 private enum class MoreCategorySheet {
     INSIGHTS,
@@ -249,11 +262,14 @@ fun MoreScreen(
     }
 
     var activeSheet by remember { mutableStateOf<MoreCategorySheet?>(null) }
+    var activePage by remember { mutableStateOf<MorePage?>(null) }
     androidx.compose.runtime.LaunchedEffect(openByokSignal) {
         if (openByokSignal > 0) {
+            activePage = MorePage.AI
             activeSheet = MoreCategorySheet.BYOK
         }
     }
+    BackHandler(enabled = activePage != null) { activePage = null }
     var showSnapshotDialog by remember { mutableStateOf(false) }
     var showJsonImportDialog by remember { mutableStateOf(false) }
     var showClearCacheConfirm by remember { mutableStateOf(false) }
@@ -322,14 +338,87 @@ fun MoreScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
+            .headerSwipe(
+                index = activePage?.ordinal ?: 0,
+                count = MorePage.entries.size,
+                enabled = activePage != null,
+                onIndexChange = { activePage = MorePage.entries[it] },
+            )
             .padding(horizontal = 16.dp),
         contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
-            Text("MORE", style = MaterialTheme.typography.headlineLarge)
+            if (activePage == null) {
+                Text("MORE", style = MaterialTheme.typography.headlineLarge)
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = { activePage = null }) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back to More")
+                    }
+                    Text(activePage!!.label, style = MaterialTheme.typography.headlineLarge)
+                }
+            }
         }
 
+        if (activePage == null) {
+            item {
+                MoreSectionCard(title = "SETTINGS") {
+                    SettingsNavigationRow(
+                        icon = Icons.Outlined.Person,
+                        title = "Profile",
+                        subtitle = "${prefs.displayName} · ${prefs.handle}",
+                        onClick = { activePage = MorePage.PROFILE },
+                        testTag = "more_page_profile",
+                    )
+                    HorizontalDivider(color = ext.hairlineBorder)
+                    SettingsNavigationRow(
+                        icon = Icons.Outlined.Lock,
+                        title = "Account",
+                        subtitle = "App updates, password, sync, and sign out",
+                        onClick = { activePage = MorePage.ACCOUNT },
+                        testTag = "more_page_account",
+                    )
+                    HorizontalDivider(color = ext.hairlineBorder)
+                    SettingsNavigationRow(
+                        icon = Icons.Outlined.Tune,
+                        title = "Appearance",
+                        subtitle = "Theme, layout, accessibility, and privacy",
+                        onClick = { activePage = MorePage.APPEARANCE },
+                        testTag = "more_page_appearance",
+                    )
+                    HorizontalDivider(color = ext.hairlineBorder)
+                    SettingsNavigationRow(
+                        icon = Icons.Outlined.Key,
+                        title = "AI & Providers",
+                        subtitle = activeAiProviderLabel,
+                        onClick = { activePage = MorePage.AI },
+                        testTag = "more_page_ai",
+                    )
+                    HorizontalDivider(color = ext.hairlineBorder)
+                    SettingsNavigationRow(
+                        icon = Icons.Outlined.Backup,
+                        title = "Import / Export",
+                        subtitle = "Backups, snapshots, MAL, Letterboxd, IMDb, AniList",
+                        onClick = { activePage = MorePage.IMPORT_EXPORT },
+                        testTag = "more_page_import_export",
+                    )
+                    HorizontalDivider(color = ext.hairlineBorder)
+                    SettingsNavigationRow(
+                        icon = Icons.Outlined.Info,
+                        title = "About",
+                        subtitle = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                        onClick = { activePage = MorePage.ABOUT },
+                        testTag = "more_page_about",
+                    )
+                }
+            }
+        }
+
+        if (activePage == MorePage.PROFILE) {
         // 1. Compact Editorial Profile Card
         item {
             Surface(
@@ -688,7 +777,9 @@ fun MoreScreen(
                 }
             }
         }
+        }
 
+        if (activePage == MorePage.AI) {
         // 2. AI Search (BYOK Provider & Search Preferences)
         item {
             MoreSectionCard(title = "AI SEARCH") {
@@ -713,7 +804,9 @@ fun MoreScreen(
                 )
             }
         }
+        }
 
+        if (activePage == MorePage.APPEARANCE) {
         // 3. Settings (Appearance, Display & Layout, Accessibility & Privacy)
         item {
             MoreSectionCard(title = "SETTINGS") {
@@ -761,7 +854,9 @@ fun MoreScreen(
                 )
             }
         }
+        }
 
+        if (activePage == MorePage.IMPORT_EXPORT) {
         // 4. Data, Sync & Import Hub
         item {
             MoreSectionCard(title = "DATA, SYNC & IMPORT") {
@@ -795,7 +890,9 @@ fun MoreScreen(
                 )
             }
         }
+        }
 
+        if (activePage == MorePage.ACCOUNT) {
         // 5. Account, Updates & Cache
         item {
             MoreSectionCard(title = "ACCOUNT") {
@@ -855,6 +952,37 @@ fun MoreScreen(
                     Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Sign Out")
+                }
+            }
+        }
+        }
+
+        if (activePage == MorePage.ABOUT) {
+            item {
+                MoreSectionCard(title = "ABOUT MONOLOG") {
+                    Text(
+                        "MONOLOG ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        "An editorial, offline-first archive for Movies, TV Shows, and Anime.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.mutedText,
+                    )
+                    HorizontalDivider(color = ext.hairlineBorder)
+                    SettingsNavigationRow(
+                        icon = Icons.Outlined.SystemUpdate,
+                        title = "App Updates",
+                        subtitle = "Check for the latest MONOLOG release",
+                        onClick = { activeSheet = MoreCategorySheet.UPDATES },
+                        testTag = "about_updates_button",
+                    )
+                    HorizontalDivider(color = ext.hairlineBorder)
+                    Text(
+                        "Catalog metadata is provided by TMDB, AniList, Jikan, and OMDb. Community media is stored through Cloudinary and GIPHY.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.mutedText,
+                    )
                 }
             }
         }
