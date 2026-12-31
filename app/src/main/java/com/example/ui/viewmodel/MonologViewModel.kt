@@ -980,7 +980,7 @@ class MonologViewModel(
             val providerName = if (provider == ByokProvider.OPENCODE) prefs.openCodePlan.label else provider.shortLabel
             if (modelName.isNotBlank()) "BYOK · $providerName ($modelName)" else "BYOK · $providerName"
         } else {
-            "Built-in · Gemini"
+            "No BYOK provider configured"
         }
     }
 
@@ -993,6 +993,10 @@ class MonologViewModel(
         newApiKeyInput: String?,
         openCodePlan: OpenCodePlan = preferences.value.openCodePlan,
     ) {
+        if (provider == ByokProvider.BUILT_IN) {
+            _statusBanner.value = "Choose a BYOK provider to configure."
+            return
+        }
         if (provider.requiresKey && !newApiKeyInput.isNullOrBlank()) {
             byokKeyVault?.saveKey(provider, newApiKeyInput.trim())
                 ?.onFailure { err ->
@@ -1011,11 +1015,7 @@ class MonologViewModel(
         }
         _byokTestStatus.value = null
         val displayLabel = if (provider == ByokProvider.OPENCODE) openCodePlan.label else provider.shortLabel
-        _statusBanner.value = if (provider == ByokProvider.BUILT_IN) {
-            "Switched to Built-in AI"
-        } else {
-            "Saved $displayLabel settings on device"
-        }
+        _statusBanner.value = "Saved $displayLabel settings on device"
     }
 
     fun deleteByokKey(provider: ByokProvider) {
@@ -1024,7 +1024,7 @@ class MonologViewModel(
         _availableByokModels.value = emptyList()
         _byokModelsStatus.value = null
         if (preferences.value.byokProvider == provider) {
-            updatePreferences { p -> p.copy(byokProvider = ByokProvider.BUILT_IN, byokModel = "") }
+            updatePreferences { p -> p.copy(byokProvider = ByokProvider.OPENAI, byokModel = "") }
         }
         _statusBanner.value = "Removed ${provider.shortLabel} API key from device"
     }
@@ -1036,12 +1036,6 @@ class MonologViewModel(
         apiKeyInput: String,
     ) {
         byokModelsJob?.cancel()
-        if (provider == ByokProvider.BUILT_IN) {
-            _availableByokModels.value = provider.curatedModels
-            _byokModelsStatus.value = null
-            _isFetchingByokModels.value = false
-            return
-        }
         val keyToUse = apiKeyInput.trim().ifBlank { byokKeyVault?.getKey(provider).orEmpty() }
         val fallbackModels = provider.effectiveCuratedModels(openCodePlan)
         if (keyToUse.isBlank()) {
@@ -1164,25 +1158,22 @@ class MonologViewModel(
             } else {
                 null
             }
-
-            val identifiedResult = if (prefs.byokProvider != ByokProvider.BUILT_IN && !customKey.isNullOrBlank()) {
-                byokLlmClient.identifyMatchingStories(
-                    provider = prefs.byokProvider,
-                    apiKey = customKey,
-                    model = prefs.byokModel,
-                    customBaseUrl = prefs.byokCustomBaseUrl,
-                    query = query,
-                    filter = filter,
-                    minThreshold = prefs.aiMatchThreshold,
-                    openCodePlan = prefs.openCodePlan,
+            if (prefs.byokProvider == ByokProvider.BUILT_IN || customKey.isNullOrBlank()) {
+                _aiSearchState.value = AiSearchUiState.Error(
+                    "Configure a BYOK provider and API key in More → AI & Providers to use AI Search.",
                 )
-            } else {
-                aiRepository.identifyMatchingStories(
-                    query = query,
-                    filter = filter,
-                    minThreshold = prefs.aiMatchThreshold,
-                )
+                return@launch
             }
+            val identifiedResult = byokLlmClient.identifyMatchingStories(
+                provider = prefs.byokProvider,
+                apiKey = customKey,
+                model = prefs.byokModel,
+                customBaseUrl = prefs.byokCustomBaseUrl,
+                query = query,
+                filter = filter,
+                minThreshold = prefs.aiMatchThreshold,
+                openCodePlan = prefs.openCodePlan,
+            )
             val suggestions = identifiedResult.getOrElse { error ->
                 _aiSearchState.value = AiSearchUiState.Error(
                     error.localizedMessage ?: "AI story search failed.",

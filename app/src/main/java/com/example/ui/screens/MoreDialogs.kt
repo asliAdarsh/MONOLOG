@@ -392,10 +392,15 @@ fun AddonImportPreviewDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    HairlineBadge(text = "${preview.matchedCount} MATCHED", filled = true)
+                    HairlineBadge(text = "${preview.totalFound} FOUND", filled = true)
+                    HairlineBadge(text = "${preview.alreadyInLibraryCount} IN LIBRARY")
                     HairlineBadge(text = "${preview.unmatchedCount} UNMATCHED")
-                    HairlineBadge(text = "${preview.conflictCount} CONFLICTS")
                 }
+                Text(
+                    "Review this summary before importing. Nothing is written to your library until you confirm.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ext.mutedText,
+                )
 
                 Text("DUPLICATE STRATEGY", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
                 DuplicateStrategy.entries.forEach { option ->

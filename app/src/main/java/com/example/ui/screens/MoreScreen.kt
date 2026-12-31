@@ -180,7 +180,7 @@ fun MoreScreen(
     availableByokModels: List<String> = emptyList(),
     isFetchingByokModels: Boolean = false,
     byokModelsStatus: String? = null,
-    activeAiProviderLabel: String = "Built-in · Gemini",
+    activeAiProviderLabel: String = "No BYOK provider configured",
     byokTestStatus: Pair<Boolean, String>? = null,
     isTestingByok: Boolean = false,
     onFetchByokModels: (ByokProvider, OpenCodePlan, String, String) -> Unit = { _, _, _, _ -> },
@@ -272,6 +272,7 @@ fun MoreScreen(
     BackHandler(enabled = activePage != null) { activePage = null }
     var showSnapshotDialog by remember { mutableStateOf(false) }
     var showJsonImportDialog by remember { mutableStateOf(false) }
+    var showImportGuides by remember { mutableStateOf(false) }
     var showClearCacheConfirm by remember { mutableStateOf(false) }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
     var activeExportPreview by remember { mutableStateOf<Triple<String, String, String>?>(null) }
@@ -783,12 +784,12 @@ fun MoreScreen(
         // 2. AI Search (BYOK Provider & Search Preferences)
         item {
             MoreSectionCard(title = "AI SEARCH") {
-                val usingByok = prefs.byokProvider != ByokProvider.BUILT_IN && prefs.byokProvider in configuredByokProviders
+                val usingByok = prefs.byokProvider in configuredByokProviders
                 SettingsNavigationRow(
                     icon = Icons.Outlined.Key,
                     title = "AI Provider & API Key (BYOK)",
                     subtitle = "$activeAiProviderLabel · Encrypted on-device",
-                    trailingBadge = if (usingByok) "BYOK" else "BUILT-IN",
+                    trailingBadge = if (usingByok) "BYOK" else "CONFIGURE",
                     onClick = { activeSheet = MoreCategorySheet.BYOK },
                     testTag = "open_byok_sheet",
                 )
@@ -887,6 +888,14 @@ fun MoreScreen(
                     subtitle = "MyAnimeList, Letterboxd, IMDb, AniList",
                     onClick = { activeSheet = MoreCategorySheet.ADDONS },
                     testTag = "open_addons_sheet",
+                )
+                HorizontalDivider(color = ext.hairlineBorder)
+                SettingsNavigationRow(
+                    icon = Icons.Outlined.SwapHoriz,
+                    title = "Import & Export Guides",
+                    subtitle = "Step-by-step instructions for Letterboxd, MAL, IMDb, and AniList",
+                    onClick = { showImportGuides = true },
+                    testTag = "open_import_guides",
                 )
             }
         }
@@ -1087,6 +1096,10 @@ fun MoreScreen(
             },
             onDismiss = { activeExportPreview = null },
         )
+    }
+
+    if (showImportGuides) {
+        ImportGuidesSheet(onDismiss = { showImportGuides = false })
     }
 
     if (showJsonImportDialog) {
