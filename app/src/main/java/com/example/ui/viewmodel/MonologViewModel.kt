@@ -37,6 +37,7 @@ import com.example.data.model.StatusTag
 import com.example.data.model.UserMediaState
 import com.example.data.model.UserPreferences
 import com.example.data.model.ViewMode
+import com.example.data.model.buildForYouRecommendations
 import com.example.data.model.defaultExploreShowcaseCategories
 import com.example.data.model.filterExploreShowcaseEntries
 import com.example.data.remote.AiSearchRepository
@@ -221,6 +222,16 @@ class MonologViewModel(
 
     private val _exploreCategoryPage = MutableStateFlow(ExploreCategoryPageState())
     val exploreCategoryPage: StateFlow<ExploreCategoryPageState> = _exploreCategoryPage.asStateFlow()
+
+    val exploreForYou: StateFlow<List<MediaEntry>> = combine(
+        cachedMedia,
+        _rawExploreFeed,
+        mediaStates,
+        playlists,
+    ) { cached, raw, states, userPlaylists ->
+        val libraryIds = states.keys + userPlaylists.flatMap { it.mediaIds }
+        buildForYouRecommendations((cached + raw).distinctBy { it.id }, libraryIds, states)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     private val _aiFilter = MutableStateFlow(ExploreFilterState())
     val aiFilter: StateFlow<ExploreFilterState> = _aiFilter.asStateFlow()
@@ -1958,7 +1969,7 @@ class MonologViewModel(
         }
         return when (effectiveSort) {
             SortOrder.DEFAULT -> filtered
-            SortOrder.POPULAR -> filtered.sortedByDescending { it.popularity }
+            SortOrder.POPULAR, SortOrder.TRENDING -> filtered.sortedByDescending { it.popularity }
             SortOrder.LATEST -> filtered.sortedByDescending { it.releaseYear }
             SortOrder.HIGHEST_RATED -> filtered.sortedByDescending { states[it.id]?.rating?.toDouble() ?: it.voteAverage ?: 0.0 }
             SortOrder.LOWEST_RATED -> filtered.sortedBy { states[it.id]?.rating?.toDouble() ?: it.voteAverage ?: Double.MAX_VALUE }

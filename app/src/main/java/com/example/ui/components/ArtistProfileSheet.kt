@@ -25,8 +25,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -34,6 +39,13 @@ import com.example.data.model.ArtistProfile
 import com.example.data.model.MediaEntry
 import com.example.data.model.UserMediaState
 import com.example.ui.theme.LocalMonologColors
+
+private enum class ArtistCreditSort(val label: String) {
+    YEAR("Year"),
+    RATING("Rating"),
+    TITLE("Title A-Z"),
+    TYPE("Media Type"),
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,6 +59,17 @@ fun ArtistProfileSheet(
 ) {
     val ext = LocalMonologColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var creditSort by remember(artist.id) { mutableStateOf(ArtistCreditSort.YEAR) }
+    var showAllCredits by remember(artist.id) { mutableStateOf(false) }
+    val sortedCredits = remember(artist.credits, mediaById, creditSort) {
+        val entries = artist.credits.mapNotNull { mediaById[it] }.distinctBy { it.id }
+        when (creditSort) {
+            ArtistCreditSort.YEAR -> entries.sortedByDescending { it.releaseYear }
+            ArtistCreditSort.RATING -> entries.sortedByDescending { it.voteAverage ?: 0.0 }
+            ArtistCreditSort.TITLE -> entries.sortedBy { it.title.lowercase() }
+            ArtistCreditSort.TYPE -> entries.sortedWith(compareBy<MediaEntry> { it.mediaType.label }.thenByDescending { it.releaseYear })
+        }
+    }
     BackHandler(onBack = onDismiss)
 
     ModalBottomSheet(
@@ -88,13 +111,27 @@ fun ArtistProfileSheet(
 
             HorizontalDivider(color = ext.hairlineBorder)
 
-            Text(
-                text = "CROSS-MEDIA FILMOGRAPHY",
-                style = MaterialTheme.typography.labelMedium,
-                color = ext.mutedText,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "CROSS-MEDIA FILMOGRAPHY · ${sortedCredits.size} TITLES",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ext.mutedText,
+                )
+            }
+            DropdownSelector(
+                label = "Sort titles",
+                currentValue = creditSort.label,
+                options = ArtistCreditSort.entries,
+                optionLabel = { it.label },
+                onSelect = { creditSort = it },
+                modifier = Modifier.fillMaxWidth(),
             )
 
-            artist.credits.mapNotNull { mediaById[it] }.forEach { entry ->
+            sortedCredits.take(if (showAllCredits) sortedCredits.size else 12).forEach { entry ->
                 val state = mediaStates[entry.id]
                 Surface(
                     modifier = Modifier
@@ -139,6 +176,15 @@ fun ArtistProfileSheet(
                             }
                         }
                     }
+                }
+            }
+
+            if (sortedCredits.size > 12 && !showAllCredits) {
+                TextButton(
+                    onClick = { showAllCredits = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Show All ${sortedCredits.size} Titles")
                 }
             }
 

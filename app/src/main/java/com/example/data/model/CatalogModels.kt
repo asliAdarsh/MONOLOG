@@ -284,36 +284,6 @@ fun defaultExploreShowcaseCategories(): List<ExploreShowcaseCategory> = listOf(
         ),
     ),
     ExploreShowcaseCategory(
-        id = "award_movies",
-        title = "Award-Winning Movies",
-        subtitle = "Festival and awards-season darlings",
-        filter = ExploreFilterState(
-            selectedMediaType = MediaType.MOVIE,
-            sortOrder = SortOrder.HIGHEST_RATED,
-            minRating = 8,
-        ),
-    ),
-    ExploreShowcaseCategory(
-        id = "award_tv",
-        title = "Award-Winning TV Shows",
-        subtitle = "Prestige dramas and celebrated series",
-        filter = ExploreFilterState(
-            selectedMediaType = MediaType.TV_SHOW,
-            sortOrder = SortOrder.HIGHEST_RATED,
-            minRating = 8,
-        ),
-    ),
-    ExploreShowcaseCategory(
-        id = "award_anime",
-        title = "Award-Winning Anime",
-        subtitle = "Fans and critics' standout anime",
-        filter = ExploreFilterState(
-            selectedMediaType = MediaType.ANIME,
-            selectedGenre = "Award Winning",
-            sortOrder = SortOrder.HIGHEST_RATED,
-        ),
-    ),
-    ExploreShowcaseCategory(
         id = "genre_crime",
         title = "Crime & Heists",
         subtitle = "Detectives, syndicates, and conspiracies",
@@ -375,6 +345,40 @@ fun defaultExploreShowcaseCategories(): List<ExploreShowcaseCategory> = listOf(
     ),
 )
 
+/** Builds a local-only "For You" feed from library and collection signals. */
+fun buildForYouRecommendations(
+    candidates: List<MediaEntry>,
+    libraryIds: Set<String>,
+    states: Map<String, UserMediaState>,
+    limit: Int = 12,
+): List<MediaEntry> {
+    val excludedStatuses = setOf(StatusTag.FINISHED, StatusTag.PLAN_TO_WATCH, StatusTag.IGNORED)
+    val available = candidates
+        .distinctBy { it.id }
+        .filter { entry ->
+            entry.id !in libraryIds && states[entry.id]?.statusTag !in excludedStatuses
+        }
+    val libraryEntries = candidates.filter { it.id in libraryIds }
+    if (libraryEntries.isEmpty()) {
+        return available.sortedByDescending { it.popularity }.take(limit)
+    }
+    val genreWeights = libraryEntries.flatMap { it.genres }.groupingBy { it.lowercase() }.eachCount()
+    val typeWeights = libraryEntries.groupingBy { it.mediaType }.eachCount()
+    val directors = libraryEntries.map { it.director.lowercase() }.filter { it.isNotBlank() }.toSet()
+    val artists = libraryEntries.flatMap { it.castIds }.toSet()
+    return available
+        .map { entry ->
+            val genreScore = entry.genres.sumOf { (genreWeights[it.lowercase()] ?: 0) * 3 }
+            val typeScore = (typeWeights[entry.mediaType] ?: 0) * 2
+            val directorScore = if (entry.director.isNotBlank() && entry.director.lowercase() in directors) 4 else 0
+            val castScore = entry.castIds.count { it in artists }
+            entry to (genreScore + typeScore + directorScore + castScore + entry.popularity / 100.0)
+        }
+        .sortedWith(compareByDescending<Pair<MediaEntry, Double>> { it.second }.thenByDescending { it.first.voteAverage ?: 0.0 })
+        .map { it.first }
+        .take(limit)
+}
+
 fun filterExploreShowcaseEntries(
     source: List<MediaEntry>,
     filter: ExploreFilterState,
@@ -387,7 +391,7 @@ fun filterExploreShowcaseEntries(
             (minRating == null || (entry.voteAverage ?: 0.0) >= minRating)
     }
     return when (filter.sortOrder) {
-        SortOrder.POPULAR -> matched.sortedByDescending { it.popularity }
+        SortOrder.POPULAR, SortOrder.TRENDING -> matched.sortedByDescending { it.popularity }
         SortOrder.HIGHEST_RATED -> matched.sortedByDescending { it.voteAverage ?: 0.0 }
         SortOrder.LATEST, SortOrder.YEAR_NEWEST -> matched.sortedByDescending { it.releaseYear }
         SortOrder.YEAR_OLDEST -> matched.sortedBy { it.releaseYear }
