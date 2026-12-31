@@ -178,6 +178,7 @@ enum class StatusTag(val label: String, val shortCode: String) {
     FINISHED("Finished", "F"),
     ON_HOLD("On Hold", "H"),
     DROPPED("Dropped", "D"),
+    IGNORED("Ignored", "I"),
     PLAN_TO_WATCH("Plan to Watch", "P");
 
     companion object {
@@ -215,6 +216,7 @@ enum class ViewMode(val label: String) {
 enum class SortOrder(val label: String) {
     DEFAULT("Default"),
     POPULAR("Popular"),
+    TRENDING("Trending"),
     LATEST("Latest"),
     HIGHEST_RATED("Most Rated"),
     LOWEST_RATED("Lowest Rated"),

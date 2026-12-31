@@ -4,6 +4,9 @@ import com.example.data.model.ExploreFilterState
 import com.example.data.model.MediaEntry
 import com.example.data.model.MediaType
 import com.example.data.model.SortOrder
+import com.example.data.model.StatusTag
+import com.example.data.model.UserMediaState
+import com.example.data.model.buildForYouRecommendations
 import com.example.data.model.defaultExploreShowcaseCategories
 import com.example.data.model.filterExploreShowcaseEntries
 import org.junit.Assert.assertEquals
@@ -35,10 +38,11 @@ class ExploreShowcaseTest {
     )
 
     @Test
-    fun `default showcase includes trending top rated award and genre categories`() {
+    fun `default showcase includes trending top rated and genre categories without award rows`() {
         val ids = defaultExploreShowcaseCategories().map { it.id }
         assertTrue(ids.containsAll(listOf("trending_movies", "trending_tv", "trending_anime")))
-        assertTrue(ids.containsAll(listOf("top_rated_movies", "award_movies", "genre_crime", "genre_psych_thriller")))
+        assertTrue(ids.containsAll(listOf("top_rated_movies", "genre_crime", "genre_psych_thriller")))
+        assertTrue(ids.none { it.startsWith("award_") })
         assertEquals(ids.size, ids.distinct().size)
     }
 
@@ -59,6 +63,39 @@ class ExploreShowcaseTest {
         assertEquals(
             listOf("acclaimed", "popular"),
             filterExploreShowcaseEntries(source, filter).map { it.id },
+        )
+    }
+
+    @Test
+    fun `for you ranks matching genres and excludes finished plan and ignored titles`() {
+        val candidates = listOf(
+            entry("seed", MediaType.MOVIE, listOf("Sci-Fi")),
+            entry("match", MediaType.MOVIE, listOf("Sci-Fi"), rating = 8.1, popularity = 4.0),
+            entry("finished", MediaType.MOVIE, listOf("Sci-Fi"), rating = 9.0, popularity = 99.0),
+            entry("plan", MediaType.MOVIE, listOf("Sci-Fi"), rating = 9.0, popularity = 98.0),
+            entry("ignored", MediaType.MOVIE, listOf("Sci-Fi"), rating = 9.0, popularity = 97.0),
+            entry("other", MediaType.ANIME, listOf("Fantasy"), rating = 9.2, popularity = 90.0),
+        )
+        val states = mapOf(
+            "seed" to UserMediaState("seed", statusTag = StatusTag.WATCHING),
+            "finished" to UserMediaState("finished", statusTag = StatusTag.FINISHED),
+            "plan" to UserMediaState("plan", statusTag = StatusTag.PLAN_TO_WATCH),
+            "ignored" to UserMediaState("ignored", statusTag = StatusTag.IGNORED),
+        )
+        val result = buildForYouRecommendations(candidates, setOf("seed"), states)
+        assertEquals("match", result.first().id)
+        assertTrue(result.none { it.id in setOf("finished", "plan", "ignored", "seed") })
+    }
+
+    @Test
+    fun `for you falls back to trending when library is empty`() {
+        val candidates = listOf(
+            entry("low", MediaType.MOVIE, rating = 7.0, popularity = 1.0),
+            entry("high", MediaType.MOVIE, rating = 6.0, popularity = 9.0),
+        )
+        assertEquals(
+            listOf("high", "low"),
+            buildForYouRecommendations(candidates, emptySet(), emptyMap()).map { it.id },
         )
     }
 }

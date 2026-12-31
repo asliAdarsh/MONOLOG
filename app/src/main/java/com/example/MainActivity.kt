@@ -270,6 +270,7 @@ private fun MonologAppShell(
     val canLoadMoreExplore by viewModel.canLoadMoreExplore.collectAsStateWithLifecycle()
     val exploreNotice by viewModel.exploreNotice.collectAsStateWithLifecycle()
     val exploreShowcase by viewModel.exploreShowcase.collectAsStateWithLifecycle()
+    val exploreForYou by viewModel.exploreForYou.collectAsStateWithLifecycle()
     val exploreCategoryPage by viewModel.exploreCategoryPage.collectAsStateWithLifecycle()
     val collectionPickerResults by viewModel.collectionPickerResults.collectAsStateWithLifecycle()
     val aiFilter by viewModel.aiFilter.collectAsStateWithLifecycle()
@@ -508,6 +509,7 @@ private fun MonologAppShell(
                                 sectionTab = exploreSectionTab,
                                 showBannerCarousel = showBannerCarousel,
                                 showcaseSections = exploreShowcase,
+                                forYouEntries = exploreForYou,
                                 categoryPageState = exploreCategoryPage,
                                 publicCollections = publicCollections,
                                 publicReviews = publicReviews,
@@ -538,6 +540,9 @@ private fun MonologAppShell(
                                 },
                                 onOpenDetail = { viewModel.openMediaDetail(it) },
                                 onOpenAddToCollection = { addToCollectionMediaId = it.id },
+                                onCreateCollectionWithMedia = { name, isPublic, mediaId ->
+                                    viewModel.createPlaylist(name, mediaId, isPublic, "")
+                                },
                                 onStatusChange = viewModel::setMediaStatus,
                                 onTogglePlaylist = viewModel::toggleMediaInPlaylist,
                             )

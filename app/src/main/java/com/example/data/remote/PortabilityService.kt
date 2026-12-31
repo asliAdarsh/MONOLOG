@@ -296,7 +296,7 @@ class PortabilityService {
                     StatusTag.WATCHING -> "Watching"
                     StatusTag.FINISHED -> "Completed"
                     StatusTag.ON_HOLD -> "On-Hold"
-                    StatusTag.DROPPED -> "Dropped"
+                    StatusTag.DROPPED, StatusTag.IGNORED -> "Dropped"
                     StatusTag.PLAN_TO_WATCH -> "Plan to Watch"
                     null -> return@forEach
                 }

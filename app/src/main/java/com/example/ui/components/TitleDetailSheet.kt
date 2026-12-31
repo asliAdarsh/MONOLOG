@@ -119,6 +119,7 @@ fun TitleDetailSheet(
     var showDeleteReviewConfirm by remember { mutableStateOf(false) }
     var pendingRemoveFromCollection by remember { mutableStateOf<PlaylistCollection?>(null) }
     var showAddToCollectionPicker by remember { mutableStateOf(false) }
+    var showFullDescription by remember(entry.id) { mutableStateOf(false) }
 
     val relatedIds = remember(entry.relatedItems) { entry.relatedItems.map { it.id }.toSet() }
     val similarEntries = remember(entry.id, entry.similarIds, mediaById, relatedIds) {
@@ -279,11 +280,42 @@ fun TitleDetailSheet(
             }
 
             // Synopsis
+            val fullDescription = remember(entry) {
+                buildString {
+                    if (entry.synopsis.isNotBlank()) append(entry.synopsis)
+                    if (entry.director.isNotBlank()) {
+                        if (isNotEmpty()) append("\n\n")
+                        append("Directed by ${entry.director}.")
+                    }
+                    if (entry.genres.isNotEmpty()) {
+                        if (isNotEmpty()) append("\n\n")
+                        append("Genres: ${entry.genres.joinToString(", ")}.")
+                    }
+                    if (entry.moodTags.isNotEmpty()) {
+                        if (isNotEmpty()) append("\n\n")
+                        append("Mood: ${entry.moodTags.joinToString(", ")}.")
+                    }
+                    if (entry.platform.isNotBlank()) {
+                        if (isNotEmpty()) append("\n\n")
+                        append("Available on ${entry.platform}.")
+                    }
+                }.ifBlank { "No description is available for this title yet." }
+            }
             Text(
-                text = entry.synopsis,
+                text = fullDescription,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
+                maxLines = if (showFullDescription) Int.MAX_VALUE else 4,
+                overflow = TextOverflow.Ellipsis,
             )
+            if (fullDescription.length > 180) {
+                TextButton(
+                    onClick = { showFullDescription = !showFullDescription },
+                    modifier = Modifier.testTag("title_description_toggle"),
+                ) {
+                    Text(if (showFullDescription) "View Less" else "View More")
+                }
+            }
 
             HorizontalDivider(color = ext.hairlineBorder)
 

@@ -40,12 +40,14 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -85,11 +87,13 @@ import com.example.data.model.MediaEntry
 import com.example.data.model.MediaType
 import com.example.data.model.PlaylistCollection
 import com.example.data.model.PublicReviewItem
+import com.example.data.model.SortOrder
 import com.example.data.model.StatusTag
 import com.example.data.model.UserMediaState
 import com.example.data.model.UserPreferences
 import com.example.data.model.ViewMode
 import com.example.ui.components.CollectionPosterMosaic
+import com.example.ui.components.DropdownSelector
 import com.example.ui.components.FullPageFilterDialog
 import com.example.ui.components.HairlineBadge
 import com.example.ui.components.headerSwipe
@@ -115,6 +119,7 @@ fun ExploreScreen(
     sectionTab: ExploreSectionTab,
     showBannerCarousel: Boolean,
     showcaseSections: List<ExploreCarouselSection>,
+    forYouEntries: List<MediaEntry>,
     categoryPageState: ExploreCategoryPageState,
     publicCollections: List<PlaylistCollection>,
     publicReviews: List<PublicReviewItem>,
@@ -139,12 +144,14 @@ fun ExploreScreen(
     onToggleViewMode: () -> Unit,
     onOpenDetail: (String) -> Unit,
     onOpenAddToCollection: (MediaEntry) -> Unit,
+    onCreateCollectionWithMedia: (String, Boolean, String) -> Unit,
     onStatusChange: (String, StatusTag?) -> Unit,
     onTogglePlaylist: (PlaylistCollection, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalMonologColors.current
     var showFullPageFilters by remember { mutableStateOf(false) }
+    var showSwipeDiscovery by remember { mutableStateOf(false) }
 
     if (categoryPageState.category != null) {
         ExploreCategoryPageContent(
@@ -164,8 +171,28 @@ fun ExploreScreen(
         return
     }
 
+    if (showSwipeDiscovery) {
+        SwipeDiscoveryScreen(
+            entries = entries,
+            filter = filter,
+            playlists = playlists,
+            mediaStates = mediaStates,
+            prefs = prefs,
+            onUpdateFilter = onUpdateFilter,
+            onResetFilters = onResetFilters,
+            onStatusChange = onStatusChange,
+            onTogglePlaylist = onTogglePlaylist,
+            onCreateCollection = onCreateCollectionWithMedia,
+            onOpenDetail = onOpenDetail,
+            onBack = { showSwipeDiscovery = false },
+            modifier = modifier,
+        )
+        return
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .headerSwipe(
                 index = sectionTab.ordinal,
@@ -263,6 +290,7 @@ fun ExploreScreen(
                     playlists = playlists,
                     prefs = prefs,
                     showcaseSections = showcaseSections,
+                    forYouEntries = forYouEntries,
                     onOpenShowcaseCategory = onOpenShowcaseCategory,
                     isLoading = isLoading,
                     isLoadingMore = isLoadingMore,
@@ -307,6 +335,18 @@ fun ExploreScreen(
             }
         }
     }
+    if (sectionTab == ExploreSectionTab.FILMS) {
+        FloatingActionButton(
+            onClick = { showSwipeDiscovery = true },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(20.dp)
+                .testTag("explore_swipe_discovery_button"),
+        ) {
+            Icon(Icons.Outlined.SwapHoriz, contentDescription = "Open Swipe Discovery")
+        }
+    }
+    }
 
     if (showFullPageFilters) {
         FullPageFilterDialog(
@@ -326,6 +366,7 @@ private fun FilmsExploreContent(
     playlists: List<PlaylistCollection>,
     prefs: UserPreferences,
     showcaseSections: List<ExploreCarouselSection>,
+    forYouEntries: List<MediaEntry>,
     onOpenShowcaseCategory: (ExploreShowcaseCategory) -> Unit,
     isLoading: Boolean,
     isLoadingMore: Boolean,
@@ -381,6 +422,20 @@ private fun FilmsExploreContent(
                 }
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DropdownSelector(
+                    label = "Sort",
+                    currentValue = filter.sortOrder.label,
+                    options = SortOrder.entries,
+                    optionLabel = { it.label },
+                    onSelect = { sort -> onUpdateFilter { it.copy(sortOrder = sort) } },
+                    modifier = Modifier.fillMaxWidth().testTag("explore_sort_dropdown"),
+                )
+            }
+
             // Permanent full-bleed carousel placed inside scroll container so cards never slide behind it
             if (bannerItems.isNotEmpty()) {
                 EditorialBannerCarousel(
@@ -422,6 +477,28 @@ private fun FilmsExploreContent(
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             item(key = "explore_header") { ExploreHeaderItems() }
+            if (forYouEntries.isNotEmpty()) {
+                item(key = "explore_for_you") {
+                    ExploreShowcaseCarousel(
+                        section = ExploreCarouselSection(
+                            category = ExploreShowcaseCategory(
+                                id = "for_you",
+                                title = "For You",
+                                subtitle = "Picked locally from your library and collections",
+                                filter = ExploreFilterState(),
+                            ),
+                            entries = forYouEntries,
+                        ),
+                        mediaStates = mediaStates,
+                        playlists = playlists,
+                        prefs = prefs,
+                        onOpenDetail = onOpenDetail,
+                        onOpenAddToCollection = onOpenAddToCollection,
+                        onStatusChange = onStatusChange,
+                        onTogglePlaylist = onTogglePlaylist,
+                    )
+                }
+            }
             items(showcaseSections, key = { it.category.id }) { section ->
                 ExploreShowcaseCarousel(
                     section = section,
@@ -571,7 +648,7 @@ private fun ExploreShowcaseCarousel(
     onOpenAddToCollection: (MediaEntry) -> Unit,
     onStatusChange: (String, StatusTag?) -> Unit,
     onTogglePlaylist: (PlaylistCollection, String) -> Unit,
-    onSeeMore: () -> Unit,
+    onSeeMore: (() -> Unit)? = null,
 ) {
     val ext = LocalMonologColors.current
     Column(
@@ -596,11 +673,13 @@ private fun ExploreShowcaseCarousel(
                     color = ext.mutedText,
                 )
             }
-            TextButton(
-                onClick = onSeeMore,
-                modifier = Modifier.testTag("explore_see_more_${section.category.id}"),
-            ) {
-                Text("See More")
+            if (onSeeMore != null) {
+                TextButton(
+                    onClick = onSeeMore,
+                    modifier = Modifier.testTag("explore_see_more_${section.category.id}"),
+                ) {
+                    Text("See More")
+                }
             }
         }
         when {

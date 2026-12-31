@@ -83,7 +83,7 @@ class AniListAndJikanClient(
         val isSearch = filter.query.isNotBlank()
         val sortToken = when {
             isSearch && effectiveSort == SortOrder.DEFAULT -> "SEARCH_MATCH"
-            effectiveSort == SortOrder.POPULAR -> "POPULARITY_DESC"
+            effectiveSort == SortOrder.POPULAR || effectiveSort == SortOrder.TRENDING -> "TRENDING_DESC"
             effectiveSort == SortOrder.HIGHEST_RATED -> "SCORE_DESC"
             effectiveSort == SortOrder.LOWEST_RATED -> "SCORE"
             effectiveSort == SortOrder.LATEST || effectiveSort == SortOrder.YEAR_NEWEST -> "START_DATE_DESC"

@@ -1040,7 +1040,7 @@ class TmdbClient(
     }
 
     private fun mapTmdbMovieSort(sort: SortOrder): String = when (sort) {
-        SortOrder.DEFAULT, SortOrder.POPULAR -> "popularity.desc"
+        SortOrder.DEFAULT, SortOrder.POPULAR, SortOrder.TRENDING -> "popularity.desc"
         SortOrder.LATEST, SortOrder.YEAR_NEWEST -> "primary_release_date.desc"
         SortOrder.HIGHEST_RATED -> "vote_average.desc"
         SortOrder.LOWEST_RATED -> "vote_average.asc"
@@ -1049,7 +1049,7 @@ class TmdbClient(
     }
 
     private fun mapTmdbTvSort(sort: SortOrder): String = when (sort) {
-        SortOrder.DEFAULT, SortOrder.POPULAR -> "popularity.desc"
+        SortOrder.DEFAULT, SortOrder.POPULAR, SortOrder.TRENDING -> "popularity.desc"
         SortOrder.LATEST, SortOrder.YEAR_NEWEST -> "first_air_date.desc"
         SortOrder.HIGHEST_RATED -> "vote_average.desc"
         SortOrder.LOWEST_RATED -> "vote_average.asc"
