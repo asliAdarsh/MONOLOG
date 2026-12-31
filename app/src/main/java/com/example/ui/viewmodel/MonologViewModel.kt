@@ -34,10 +34,13 @@ import com.example.data.model.SearchHubMode
 import com.example.data.model.SortOrder
 import com.example.data.model.StatusFilter
 import com.example.data.model.StatusTag
+import com.example.data.model.TvEpisode
+import com.example.data.model.UpNextItem
 import com.example.data.model.UserMediaState
 import com.example.data.model.UserPreferences
 import com.example.data.model.ViewMode
 import com.example.data.model.buildForYouRecommendations
+import com.example.data.model.buildUpNextItems
 import com.example.data.model.defaultExploreShowcaseCategories
 import com.example.data.model.filterExploreShowcaseEntries
 import com.example.data.remote.AiSearchRepository
@@ -132,6 +135,17 @@ class MonologViewModel(
     val mediaStates: StateFlow<Map<String, UserMediaState>> = syncRepository.observeMediaStates()
         .map { list -> list.associateBy { it.mediaId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
+
+    val episodeProgress: StateFlow<Map<String, Set<String>>> = syncRepository.observeEpisodeProgress()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
+
+    val upNextShows: StateFlow<List<UpNextItem>> = combine(
+        cachedMedia,
+        mediaStates,
+        episodeProgress,
+    ) { catalog, states, progress ->
+        buildUpNextItems(catalog, states, progress)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val playlists: StateFlow<List<PlaylistCollection>> = syncRepository.observePlaylists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
@@ -525,6 +539,37 @@ class MonologViewModel(
         _selectedPublicCollection.value = null
         _selectedDiscussionId.value = postId
         _selectedTab.value = MainTab.DISCUSSION
+    }
+
+    fun setEpisodeWatched(mediaId: String, seasonNumber: Int, episodeNumber: Int, watched: Boolean) {
+        viewModelScope.launch {
+            syncRepository.setEpisodeWatched(mediaId, seasonNumber, episodeNumber, watched)
+        }
+    }
+
+    fun setSeasonProgress(
+        mediaId: String,
+        seasonNumber: Int,
+        episodes: List<TvEpisode>,
+        watchedCount: Int,
+    ) {
+        viewModelScope.launch {
+            syncRepository.setSeasonEpisodeProgress(
+                mediaId = mediaId,
+                seasonNumber = seasonNumber,
+                episodeNumbers = episodes.sortedBy { it.episodeNumber }.map { it.episodeNumber },
+                watchedCount = watchedCount,
+            )
+        }
+    }
+
+    fun markUpNextEpisodeWatched(item: UpNextItem) {
+        setEpisodeWatched(
+            mediaId = item.show.id,
+            seasonNumber = item.seasonNumber,
+            episodeNumber = item.episode.episodeNumber,
+            watched = true,
+        )
     }
 
     fun openMediaDetail(mediaId: String?) {

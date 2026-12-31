@@ -228,6 +228,8 @@ private fun MonologAppShell(
     val cachedArtists by viewModel.cachedArtists.collectAsStateWithLifecycle()
     val artistById by viewModel.artistById.collectAsStateWithLifecycle()
     val mediaStates by viewModel.mediaStates.collectAsStateWithLifecycle()
+    val episodeProgress by viewModel.episodeProgress.collectAsStateWithLifecycle()
+    val upNextShows by viewModel.upNextShows.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val savedCollections by viewModel.savedCollections.collectAsStateWithLifecycle()
     val savedCollectionIds = remember(savedCollections) { savedCollections.map { it.id }.toSet() }
@@ -510,6 +512,8 @@ private fun MonologAppShell(
                                 showBannerCarousel = showBannerCarousel,
                                 showcaseSections = exploreShowcase,
                                 forYouEntries = exploreForYou,
+                                upNextItems = upNextShows,
+                                onMarkUpNextEpisodeWatched = viewModel::markUpNextEpisodeWatched,
                                 categoryPageState = exploreCategoryPage,
                                 publicCollections = publicCollections,
                                 publicReviews = publicReviews,
@@ -739,6 +743,9 @@ private fun MonologAppShell(
                     communityReviews = publicReviews,
                     isOmdbConfigured = viewModel.isOmdbConfigured,
                     grayscaleArtwork = prefs.grayscaleArtwork,
+                    episodeProgress = episodeProgress,
+                    onSetEpisodeWatched = viewModel::setEpisodeWatched,
+                    onSetSeasonProgress = viewModel::setSeasonProgress,
                     onDismiss = { viewModel.openMediaDetail(null) },
                     onStatusSelected = { status -> viewModel.setMediaStatus(activeMedia.id, status) },
                     onTogglePlaylist = { pl -> viewModel.toggleMediaInPlaylist(pl, activeMedia.id) },

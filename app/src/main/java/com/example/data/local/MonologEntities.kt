@@ -114,6 +114,16 @@ data class PendingSyncEntity(
     val createdAtEpochMs: Long,
 )
 
+@Entity(tableName = "episode_progress", primaryKeys = ["userId", "mediaId", "seasonNumber", "episodeNumber"])
+data class EpisodeProgressEntity(
+    val userId: String,
+    val mediaId: String,
+    val seasonNumber: Int,
+    val episodeNumber: Int,
+    val watched: Boolean,
+    val updatedAtEpochMs: Long,
+)
+
 @Entity(tableName = "cached_media")
 data class CachedMediaEntity(
     @PrimaryKey val mediaId: String,
@@ -146,6 +156,7 @@ data class CachedMediaEntity(
     val relatedItemsJson: String = "",
     val castMembersJson: String = "",
     val crewMembersJson: String = "",
+    val seasonsJson: String = "",
 )
 
 @Entity(tableName = "cached_artists")
@@ -193,6 +204,7 @@ fun CachedMediaEntity.toDomain(): com.example.data.model.MediaEntry =
         relatedItems = decodeRelatedItems(relatedItemsJson),
         castMembers = decodeCreditMembers(castMembersJson, isCrewDefault = false),
         crewMembers = decodeCreditMembers(crewMembersJson, isCrewDefault = true),
+        seasons = decodeTvSeasons(seasonsJson),
     )
 
 fun com.example.data.model.MediaEntry.toCachedEntity(): CachedMediaEntity =
@@ -227,6 +239,7 @@ fun com.example.data.model.MediaEntry.toCachedEntity(): CachedMediaEntity =
         relatedItemsJson = encodeRelatedItems(relatedItems),
         castMembersJson = encodeCreditMembers(castMembers),
         crewMembersJson = encodeCreditMembers(crewMembers),
+        seasonsJson = encodeTvSeasons(seasons),
     )
 
 private fun encodeRelatedItems(items: List<com.example.data.model.RelatedMediaItem>): String {
@@ -267,6 +280,75 @@ private fun decodeRelatedItems(raw: String): List<com.example.data.model.Related
                         releaseYear = obj.optInt("releaseYear", 0),
                         relationType = obj.optString("relationType", "Related"),
                         isNavigable = obj.optBoolean("isNavigable", true),
+                    ),
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+}
+
+private fun encodeTvSeasons(seasons: List<com.example.data.model.TvSeason>): String {
+    if (seasons.isEmpty()) return ""
+    return runCatching {
+        val array = org.json.JSONArray()
+        seasons.forEach { season ->
+            val episodes = org.json.JSONArray()
+            season.episodes.forEach { ep ->
+                episodes.put(
+                    org.json.JSONObject()
+                        .put("id", ep.id)
+                        .put("seasonNumber", ep.seasonNumber)
+                        .put("episodeNumber", ep.episodeNumber)
+                        .put("title", ep.title)
+                        .put("overview", ep.overview)
+                        .put("airDate", ep.airDate)
+                        .put("stillUrl", ep.stillUrl),
+                )
+            }
+            array.put(
+                org.json.JSONObject()
+                    .put("seasonNumber", season.seasonNumber)
+                    .put("name", season.name)
+                    .put("overview", season.overview)
+                    .put("airDate", season.airDate)
+                    .put("episodes", episodes),
+            )
+        }
+        array.toString()
+    }.getOrDefault("")
+}
+
+private fun decodeTvSeasons(raw: String): List<com.example.data.model.TvSeason> {
+    if (raw.isBlank()) return emptyList()
+    return runCatching {
+        val array = org.json.JSONArray(raw)
+        buildList {
+            for (i in 0 until array.length()) {
+                val s = array.optJSONObject(i) ?: continue
+                val epsArray = s.optJSONArray("episodes") ?: org.json.JSONArray()
+                val episodes = buildList {
+                    for (j in 0 until epsArray.length()) {
+                        val e = epsArray.optJSONObject(j) ?: continue
+                        add(
+                            com.example.data.model.TvEpisode(
+                                id = e.optString("id"),
+                                seasonNumber = e.optInt("seasonNumber", s.optInt("seasonNumber", 0)),
+                                episodeNumber = e.optInt("episodeNumber", 0),
+                                title = e.optString("title"),
+                                overview = e.optString("overview"),
+                                airDate = e.optString("airDate"),
+                                stillUrl = e.optString("stillUrl"),
+                            ),
+                        )
+                    }
+                }
+                add(
+                    com.example.data.model.TvSeason(
+                        seasonNumber = s.optInt("seasonNumber", 0),
+                        name = s.optString("name"),
+                        overview = s.optString("overview"),
+                        airDate = s.optString("airDate"),
+                        episodes = episodes,
                     ),
                 )
             }

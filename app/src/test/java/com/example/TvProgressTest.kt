@@ -1,0 +1,106 @@
+package com.example
+
+import android.database.sqlite.SQLiteDatabase
+import com.example.data.local.monologMigration7To8Statements
+import com.example.data.model.MediaEntry
+import com.example.data.model.MediaType
+import com.example.data.model.StatusTag
+import com.example.data.model.TvEpisode
+import com.example.data.model.TvSeason
+import com.example.data.model.UserMediaState
+import com.example.data.model.buildUpNextItems
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class TvProgressTest {
+
+    @Test
+    fun `migration 7 to 8 preserves cached media and creates episode progress`() {
+        val db = SQLiteDatabase.create(null)
+        try {
+            db.execSQL("CREATE TABLE `cached_media` (`mediaId` TEXT NOT NULL PRIMARY KEY, `title` TEXT NOT NULL)")
+            db.execSQL("INSERT INTO `cached_media` (`mediaId`, `title`) VALUES ('tmdb_tv_1', 'Severance')")
+            monologMigration7To8Statements().forEach(db::execSQL)
+
+            db.rawQuery("SELECT `title`, `seasonsJson` FROM `cached_media` WHERE `mediaId` = 'tmdb_tv_1'", null).use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("Severance", c.getString(0))
+                assertEquals("", c.getString(1))
+            }
+            db.rawQuery("PRAGMA table_info(`episode_progress`)", null).use { c ->
+                val columns = buildList {
+                    while (c.moveToNext()) add(c.getString(c.getColumnIndexOrThrow("name")))
+                }
+                assertTrue(columns.containsAll(listOf("userId", "mediaId", "seasonNumber", "episodeNumber", "watched")))
+                assertEquals(6, columns.size)
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    private fun show(): MediaEntry = MediaEntry(
+        id = "tmdb_tv_100",
+        title = "Test Show",
+        mediaType = MediaType.TV_SHOW,
+        platform = "",
+        releaseYear = 2024,
+        durationLabel = "",
+        genres = listOf("Drama"),
+        director = "",
+        castIds = emptyList(),
+        synopsis = "",
+        moodTags = emptyList(),
+        seasons = listOf(
+            TvSeason(
+                seasonNumber = 1,
+                name = "Season 1",
+                episodes = listOf(
+                    TvEpisode("s1e1", 1, 1, "Pilot"),
+                    TvEpisode("s1e2", 1, 2, "Second"),
+                ),
+            ),
+            TvSeason(
+                seasonNumber = 2,
+                name = "Season 2",
+                episodes = listOf(
+                    TvEpisode("s2e1", 2, 1, "Return"),
+                ),
+            ),
+        ),
+    )
+
+    @Test
+    fun `up next returns the next unwatched episode and skips finished shows`() {
+        val catalog = listOf(show())
+        val progress = mapOf("tmdb_tv_100" to setOf("1:1"))
+        val result = buildUpNextItems(catalog, emptyMap(), progress)
+        assertEquals(1, result.size)
+        assertEquals(1, result.first().seasonNumber)
+        assertEquals(2, result.first().episode.episodeNumber)
+
+        val finished = buildUpNextItems(
+            catalog,
+            mapOf("tmdb_tv_100" to UserMediaState("tmdb_tv_100", statusTag = StatusTag.FINISHED)),
+            progress,
+        )
+        assertTrue(finished.isEmpty())
+    }
+
+    @Test
+    fun `up next advances across seasons when a season is complete`() {
+        val result = buildUpNextItems(
+            listOf(show()),
+            emptyMap(),
+            mapOf("tmdb_tv_100" to setOf("1:1", "1:2")),
+        )
+        assertEquals(2, result.first().seasonNumber)
+        assertEquals(1, result.first().episode.episodeNumber)
+    }
+}

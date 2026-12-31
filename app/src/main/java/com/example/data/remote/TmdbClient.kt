@@ -8,6 +8,8 @@ import com.example.data.model.MediaEntry
 import com.example.data.model.MediaType
 import com.example.data.model.RelatedMediaItem
 import com.example.data.model.SortOrder
+import com.example.data.model.TvEpisode
+import com.example.data.model.TvSeason
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -734,6 +736,53 @@ class TmdbClient(
 
             val seasonsArr = root.optJSONArray("seasons") ?: JSONArray()
             val showPoster = buildPosterUrl(root.optString("poster_path"))
+            val tvSeasons: List<TvSeason> = buildList {
+                for (i in 0 until seasonsArr.length()) {
+                    val s = seasonsArr.optJSONObject(i) ?: continue
+                    val seasonNum = s.optInt("season_number", -1)
+                    if (seasonNum < 0) continue
+                    val sName = s.optString("name").ifBlank { if (seasonNum == 0) "Specials" else "Season $seasonNum" }
+                    val epCount = s.optInt("episode_count", 0)
+                    val seasonEpisodes: List<TvEpisode> = if (epCount > 0) {
+                        runCatching {
+                            val seasonUrl = "$BASE_URL/tv/$tmdbId/season/$seasonNum".toHttpUrl().newBuilder()
+                                .addQueryParameter("api_key", apiKey)
+                                .addQueryParameter("language", "en-US")
+                                .build()
+                                .toString()
+                            val seasonRoot = executeGetJson(seasonUrl)
+                            val epsArr = seasonRoot.optJSONArray("episodes") ?: JSONArray()
+                            buildList {
+                                for (j in 0 until epsArr.length()) {
+                                    val ep = epsArr.optJSONObject(j) ?: continue
+                                    val epNum = ep.optInt("episode_number", 0)
+                                    if (epNum <= 0) continue
+                                    add(
+                                        TvEpisode(
+                                            id = "${entryId}_s_${seasonNum}_e_$epNum",
+                                            seasonNumber = seasonNum,
+                                            episodeNumber = epNum,
+                                            title = ep.optString("name").ifBlank { "Episode $epNum" },
+                                            overview = ep.optString("overview").orEmpty(),
+                                            airDate = ep.optString("air_date").orEmpty(),
+                                            stillUrl = buildStillUrl(ep.optString("still_path")),
+                                        ),
+                                    )
+                                }
+                            }.sortedBy { it.episodeNumber }
+                        }.getOrDefault(emptyList())
+                    } else emptyList()
+                    add(
+                        TvSeason(
+                            seasonNumber = seasonNum,
+                            name = sName,
+                            overview = s.optString("overview").orEmpty(),
+                            airDate = s.optString("air_date").orEmpty(),
+                            episodes = seasonEpisodes,
+                        ),
+                    )
+                }
+            }.sortedBy { it.seasonNumber }
             val relatedItems = buildList {
                 for (i in 0 until seasonsArr.length()) {
                     val s = seasonsArr.optJSONObject(i) ?: continue
@@ -789,6 +838,7 @@ class TmdbClient(
                 posterUrl = showPoster,
                 backdropUrl = buildBackdropUrl(root.optString("backdrop_path")),
                 editorialSubtitle = tagline.ifBlank { "$releaseYear · SERIES" },
+                seasons = tvSeasons,
                 similarIds = similarEntries.map { it.id },
                 voteAverage = root.optDouble("vote_average", 0.0).takeIf { it > 0.0 },
                 detailsHydrated = true,
@@ -1057,7 +1107,12 @@ class TmdbClient(
         SortOrder.TITLE_AZ -> "name.asc"
     }
 
-    private fun buildPosterUrl(path: String?): String =
+    private fun buildStillUrl(path: String): String {
+        if (path.isBlank()) return ""
+        return "https://image.tmdb.org/t/p/w780${path}"
+    }
+
+    private fun buildPosterUrl(path: String): String =
         if (!path.isNullOrBlank() && path != "null") "$IMAGE_W500$path" else ""
 
     private fun buildBackdropUrl(path: String?): String =

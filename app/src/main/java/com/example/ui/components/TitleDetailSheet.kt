@@ -47,12 +47,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -78,9 +80,11 @@ import com.example.data.model.MediaEntry
 import com.example.data.model.PlaylistCollection
 import com.example.data.model.PublicReviewItem
 import com.example.data.model.StatusTag
+import com.example.data.model.TvEpisode
 import com.example.data.model.UserMediaState
 import com.example.ui.theme.LocalMonologColors
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -93,6 +97,9 @@ fun TitleDetailSheet(
     communityReviews: List<PublicReviewItem>,
     isOmdbConfigured: Boolean,
     grayscaleArtwork: Boolean,
+    episodeProgress: Map<String, Set<String>> = emptyMap(),
+    onSetEpisodeWatched: (String, Int, Int, Boolean) -> Unit = { _, _, _, _ -> },
+    onSetSeasonProgress: (String, Int, List<TvEpisode>, Int) -> Unit = { _, _, _, _ -> },
     onDismiss: () -> Unit,
     onStatusSelected: (StatusTag?) -> Unit,
     onTogglePlaylist: (PlaylistCollection) -> Unit,
@@ -120,6 +127,8 @@ fun TitleDetailSheet(
     var pendingRemoveFromCollection by remember { mutableStateOf<PlaylistCollection?>(null) }
     var showAddToCollectionPicker by remember { mutableStateOf(false) }
     var showFullDescription by remember(entry.id) { mutableStateOf(false) }
+    var selectedSeasonNumber by remember(entry.id) { mutableStateOf<Int?>(null) }
+    var episodeAscending by remember(entry.id) { mutableStateOf(true) }
 
     val relatedIds = remember(entry.relatedItems) { entry.relatedItems.map { it.id }.toSet() }
     val similarEntries = remember(entry.id, entry.similarIds, mediaById, relatedIds) {
@@ -317,7 +326,204 @@ fun TitleDetailSheet(
                 }
             }
 
-            HorizontalDivider(color = ext.hairlineBorder)
+            if (entry.seasons.isNotEmpty()) {
+                val watchedForShow = episodeProgress[entry.id].orEmpty()
+                val effectiveSeasonNumber = selectedSeasonNumber
+                    ?: entry.seasons.firstOrNull { it.seasonNumber > 0 }?.seasonNumber
+                    ?: entry.seasons.first().seasonNumber
+                val selectedSeason = entry.seasons.firstOrNull { it.seasonNumber == effectiveSeasonNumber }
+                    ?: entry.seasons.first()
+                val orderedEpisodes = if (episodeAscending) {
+                    selectedSeason.episodes.sortedBy { it.episodeNumber }
+                } else {
+                    selectedSeason.episodes.sortedByDescending { it.episodeNumber }
+                }
+                val watchedCount = selectedSeason.episodes.count { ep ->
+                    "${selectedSeason.seasonNumber}:${ep.episodeNumber}" in watchedForShow
+                }
+                var dialValue by remember(selectedSeason.seasonNumber, watchedCount) {
+                    mutableFloatStateOf(watchedCount.toFloat())
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tv_episode_tracker"),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "SEASONS & EPISODES",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ext.mutedText,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        entry.seasons.forEach { season ->
+                            val selected = season.seasonNumber == selectedSeason.seasonNumber
+                            FilterChip(
+                                selected = selected,
+                                onClick = { selectedSeasonNumber = season.seasonNumber },
+                                label = {
+                                    Text(
+                                        if (season.seasonNumber == 0) "Specials" else "S${season.seasonNumber}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                },
+                                modifier = Modifier.testTag("season_chip_${season.seasonNumber}"),
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = selectedSeason.name.ifBlank { "Season ${selectedSeason.seasonNumber}" },
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                text = "$watchedCount of ${selectedSeason.episodes.size} watched",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.mutedText,
+                            )
+                        }
+                        TextButton(
+                            onClick = { episodeAscending = !episodeAscending },
+                            modifier = Modifier.testTag("episode_sort_toggle"),
+                        ) {
+                            Text(if (episodeAscending) "Ascending" else "Descending")
+                        }
+                    }
+                    if (selectedSeason.overview.isNotBlank()) {
+                        Text(
+                            text = selectedSeason.overview,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ext.mutedText,
+                        )
+                    }
+                    if (selectedSeason.episodes.isNotEmpty()) {
+                        Text(
+                            text = "DIAL WATCHED EPISODES · ${dialValue.roundToInt()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.mutedText,
+                        )
+                        Slider(
+                            value = dialValue,
+                            onValueChange = { dialValue = it },
+                            valueRange = 0f..selectedSeason.episodes.size.toFloat(),
+                            steps = (selectedSeason.episodes.size - 1).coerceAtLeast(0),
+                            onValueChangeFinished = {
+                                onSetSeasonProgress(
+                                    entry.id,
+                                    selectedSeason.seasonNumber,
+                                    selectedSeason.episodes,
+                                    dialValue.roundToInt(),
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("season_episode_dial"),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    onSetSeasonProgress(
+                                        entry.id,
+                                        selectedSeason.seasonNumber,
+                                        selectedSeason.episodes,
+                                        selectedSeason.episodes.size,
+                                    )
+                                },
+                                modifier = Modifier.weight(1f).testTag("mark_season_finished"),
+                            ) {
+                                Text("Mark Season Finished")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onSetSeasonProgress(
+                                        entry.id,
+                                        selectedSeason.seasonNumber,
+                                        selectedSeason.episodes,
+                                        0,
+                                    )
+                                },
+                                modifier = Modifier.testTag("clear_season_progress"),
+                            ) {
+                                Text("Clear")
+                            }
+                        }
+                    }
+                    orderedEpisodes.forEach { episode ->
+                        val watched = "${selectedSeason.seasonNumber}:${episode.episodeNumber}" in watchedForShow
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onSetEpisodeWatched(
+                                        entry.id,
+                                        selectedSeason.seasonNumber,
+                                        episode.episodeNumber,
+                                        !watched,
+                                    )
+                                }
+                                .testTag("episode_${selectedSeason.seasonNumber}_${episode.episodeNumber}"),
+                            shape = RoundedCornerShape(10.dp),
+                            color = ext.elevatedSurface,
+                            border = BorderStroke(1.dp, ext.hairlineBorder),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Checkbox(
+                                    checked = watched,
+                                    onCheckedChange = { checked ->
+                                        onSetEpisodeWatched(
+                                            entry.id,
+                                            selectedSeason.seasonNumber,
+                                            episode.episodeNumber,
+                                            checked,
+                                        )
+                                    },
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f).padding(top = 4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = "E${episode.episodeNumber} · ${episode.title}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                    if (episode.overview.isNotBlank()) {
+                                        Text(
+                                            text = episode.overview,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ext.mutedText,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (episode.airDate.isNotBlank()) {
+                                        Text(
+                                            text = episode.airDate,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ext.mutedText.copy(alpha = 0.8f),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider(color = ext.hairlineBorder)
+            }
 
             // 1-to-1 Status Tag Switcher
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

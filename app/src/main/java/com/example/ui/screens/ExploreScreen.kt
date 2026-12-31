@@ -89,6 +89,7 @@ import com.example.data.model.PlaylistCollection
 import com.example.data.model.PublicReviewItem
 import com.example.data.model.SortOrder
 import com.example.data.model.StatusTag
+import com.example.data.model.UpNextItem
 import com.example.data.model.UserMediaState
 import com.example.data.model.UserPreferences
 import com.example.data.model.ViewMode
@@ -120,6 +121,8 @@ fun ExploreScreen(
     showBannerCarousel: Boolean,
     showcaseSections: List<ExploreCarouselSection>,
     forYouEntries: List<MediaEntry>,
+    upNextItems: List<UpNextItem>,
+    onMarkUpNextEpisodeWatched: (UpNextItem) -> Unit,
     categoryPageState: ExploreCategoryPageState,
     publicCollections: List<PlaylistCollection>,
     publicReviews: List<PublicReviewItem>,
@@ -280,6 +283,15 @@ fun ExploreScreen(
         }
 
         Spacer(modifier = Modifier.height(8.dp))
+
+        if (sectionTab == ExploreSectionTab.FILMS && upNextItems.isNotEmpty()) {
+            UpNextStrip(
+                items = upNextItems,
+                onOpenDetail = onOpenDetail,
+                onMarkWatched = onMarkUpNextEpisodeWatched,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+        }
 
         when (sectionTab) {
             ExploreSectionTab.FILMS -> {
@@ -632,6 +644,71 @@ private fun FilmsExploreContent(
             if (canLoadMore) {
                 item {
                     LoadMoreButton(isLoadingMore = isLoadingMore, onLoadMore = onLoadMore)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpNextStrip(
+    items: List<UpNextItem>,
+    onOpenDetail: (String) -> Unit,
+    onMarkWatched: (UpNextItem) -> Unit,
+) {
+    val ext = LocalMonologColors.current
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("explore_up_next_row"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = "UP NEXT",
+            style = MaterialTheme.typography.labelLarge,
+            color = ext.mutedText,
+        )
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(items, key = { it.show.id }) { item ->
+                Surface(
+                    modifier = Modifier
+                        .widthIn(min = 220.dp, max = 280.dp)
+                        .clickable { onOpenDetail(item.show.id) },
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, ext.hairlineBorder),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = item.show.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "S${item.seasonNumber} · E${item.episode.episodeNumber} · ${item.episode.title}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.mutedText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        TextButton(
+                            onClick = { onMarkWatched(item) },
+                            modifier = Modifier.testTag("up_next_plus_one_${item.show.id}"),
+                        ) {
+                            Text("+1")
+                        }
+                    }
                 }
             }
         }
