@@ -15,9 +15,18 @@
 - [x] `perf/firestore-pagination-and-cache` — paginated Feed/Collections queries and TTL Room cache
   - `testDebugUnitTest`: PASS (includes v8→v9 migration check)
   - `assembleDebug`: BLOCKED — same missing `debug.keystore`
-- [ ] `chore/settings-docs-byok` — About/import guides, remove built-in AI, import summary preview
+- [x] `chore/settings-docs-byok` — About/import guides, remove built-in AI, import summary preview
+  - `testDebugUnitTest`: PASS (includes `ImportSummaryTest`)
+  - `assembleDebug`: BLOCKED — same missing `debug.keystore`
 
-## Notes
+## Room Migration Checks
 
-- Firestore broad listeners for Discussion and public Collections replaced with one-shot `.get()` queries, 15/20 item limits, and `startAfter` pagination.
-- Room v9 caches community posts and public collections with a 7-minute TTL; pull-to-refresh forces network bypass.
+- v7 → v8: `TvProgressTest` verifies `cached_media.seasonsJson` preservation and `episode_progress` table creation.
+- v8 → v9: `TvProgressTest` verifies `cached_community_posts` and `cached_public_collections` tables and cursor columns.
+
+## Manual Follow-ups
+
+- Swap `SHARE_BASE_URL` in `CollectionShare.kt` and the `MainActivity` App Links host/path when the launch domain is live.
+- Host `/.well-known/assetlinks.json` with release signing SHA-256 fingerprints for verified App Links.
+- Deploy `firestore.rules` if not already deployed; no composite index is required for the single-field feed ordering queries.
+- BYOK users must configure a provider API key; built-in AI is no longer offered.

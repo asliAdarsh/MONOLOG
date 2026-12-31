@@ -79,22 +79,28 @@ fun ByokConfigSheet(
     val ext = LocalMonologColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var selectedProvider by remember { mutableStateOf(prefs.byokProvider) }
+    val selectableProviders = remember {
+        ByokProvider.entries.filter { it != ByokProvider.BUILT_IN }
+    }
+    val initialProvider = remember(prefs.byokProvider) {
+        prefs.byokProvider.takeIf { it in selectableProviders } ?: selectableProviders.first()
+    }
+    var selectedProvider by remember { mutableStateOf(initialProvider) }
     var selectedOpenCodePlan by remember { mutableStateOf(prefs.openCodePlan) }
     var modelInput by remember {
         mutableStateOf(
             prefs.byokModel.ifBlank {
-                prefs.byokProvider.effectiveCuratedModels(prefs.openCodePlan).firstOrNull().orEmpty()
+                initialProvider.effectiveCuratedModels(prefs.openCodePlan).firstOrNull().orEmpty()
             },
         )
     }
     var customBaseUrl by remember {
         mutableStateOf(
-            if (prefs.byokProvider == ByokProvider.OPENCODE) {
+            if (initialProvider == ByokProvider.OPENCODE) {
                 prefs.byokCustomBaseUrl.takeIf { it.isNotBlank() && it != OpenCodePlan.ZEN.baseUrl && it != OpenCodePlan.GO.baseUrl }
                     ?: prefs.openCodePlan.baseUrl
             } else {
-                prefs.byokCustomBaseUrl.ifBlank { prefs.byokProvider.defaultBaseUrl }
+                prefs.byokCustomBaseUrl.ifBlank { initialProvider.defaultBaseUrl }
             },
         )
     }
@@ -117,11 +123,7 @@ fun ByokConfigSheet(
 
     LaunchedEffect(selectedProvider, selectedOpenCodePlan) {
         onClearTestStatus()
-        if (selectedProvider != ByokProvider.BUILT_IN) {
-            onFetchModels(selectedProvider, selectedOpenCodePlan, customBaseUrl.trim(), apiKeyInput.trim())
-        } else {
-            onClearModelsState()
-        }
+        onFetchModels(selectedProvider, selectedOpenCodePlan, customBaseUrl.trim(), apiKeyInput.trim())
     }
 
     LaunchedEffect(availableModels) {
@@ -175,7 +177,7 @@ fun ByokConfigSheet(
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
-                        text = "Keys are encrypted on this device with Android Keystore AES-256 and never synced to cloud or backups. If no key is set, AI Search uses Built-in Gemini.",
+                        text = "Keys are encrypted on this device with Android Keystore AES-256 and never synced to cloud or backups. AI Search requires a configured BYOK provider and API key.",
                         style = MaterialTheme.typography.labelSmall,
                         color = ext.mutedText,
                     )
@@ -187,7 +189,7 @@ fun ByokConfigSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                ByokProvider.entries.forEach { provider ->
+                selectableProviders.forEach { provider ->
                     val selected = selectedProvider == provider
                     val configured = provider in configuredProviders
                     FilterChip(
@@ -538,9 +540,8 @@ fun ByokConfigSheet(
                     )
                     onDismiss()
                 },
-                enabled = selectedProvider == ByokProvider.BUILT_IN ||
-                    ((hasSavedKey || apiKeyInput.isNotBlank()) &&
-                        (selectedProvider != ByokProvider.CUSTOM || customBaseUrl.trim().startsWith("https://"))),
+                enabled = (hasSavedKey || apiKeyInput.isNotBlank()) &&
+                    (selectedProvider != ByokProvider.CUSTOM || customBaseUrl.trim().startsWith("https://")),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
@@ -548,7 +549,6 @@ fun ByokConfigSheet(
             ) {
                 Text(
                     when (selectedProvider) {
-                        ByokProvider.BUILT_IN -> "Use Built-in AI"
                         ByokProvider.OPENCODE -> "Save ${selectedOpenCodePlan.label} Settings"
                         else -> "Save ${selectedProvider.shortLabel} Settings"
                     },

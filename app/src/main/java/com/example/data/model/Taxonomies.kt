@@ -146,7 +146,7 @@ enum class ByokProvider(
 
     companion object {
         fun fromName(raw: String?): ByokProvider =
-            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: BUILT_IN
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) && it != BUILT_IN } ?: OPENAI
     }
 }
 

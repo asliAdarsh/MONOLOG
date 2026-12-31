@@ -206,7 +206,7 @@ data class UserPreferences(
     val aiMatchThreshold: Int = 35,
     val aiIncludePlanToWatch: Boolean = true,
     val offlineModeEnabled: Boolean = false,
-    val byokProvider: ByokProvider = ByokProvider.BUILT_IN,
+    val byokProvider: ByokProvider = ByokProvider.OPENAI,
     val openCodePlan: OpenCodePlan = OpenCodePlan.ZEN,
     val byokModel: String = "",
     val byokCustomBaseUrl: String = "",
@@ -488,7 +488,10 @@ data class ImportPreview(
     val matchedCount: Int,
     val unmatchedCount: Int,
     val conflictCount: Int,
-)
+) {
+    val totalFound: Int get() = matchedCount + unmatchedCount
+    val alreadyInLibraryCount: Int get() = conflictCount
+}
 
 data class JsonImportPreview(
     val rawJson: String,

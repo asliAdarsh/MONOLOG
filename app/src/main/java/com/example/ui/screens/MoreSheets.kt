@@ -879,6 +879,81 @@ fun MoreStatTile(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ImportGuidesSheet(
+    onDismiss: () -> Unit,
+) {
+    val ext = LocalMonologColors.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val guides = listOf(
+        Triple(
+            "Letterboxd",
+            "Export: Letterboxd → Settings → Data → Export your data.",
+            "Import: extract the ZIP and select ratings.csv, watched.csv, or diary.csv in MONOLOG's Import & Export Services. MONOLOG matches titles by name and year and keeps your duplicate strategy choice.",
+        ),
+        Triple(
+            "MyAnimeList",
+            "Export: MyAnimeList → Profile → Export list → XML.",
+            "Import: open the MAL XML file in MONOLOG's Import & Export Services. The file must contain <myanimelist><anime> entries with series_title, my_score, my_status, and my_finish_date.",
+        ),
+        Triple(
+            "IMDb",
+            "Export: IMDb → Your Ratings → menu → Export. IMDb sends the export by email.",
+            "Import: download ratings.csv from the email and select it for IMDb in MONOLOG. The CSV should include Title/Const, Year, and Your Rating columns; watchlist rows are matched when present.",
+        ),
+        Triple(
+            "AniList",
+            "Export: AniList → Settings → Apps → Export my data (JSON), or use a public username.",
+            "Import: paste JSON or use the AniList public username lookup in Import & Export Services. Public lists must be visible on AniList.",
+        ),
+    )
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Import & Export Guides", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                "Always preview an import before confirming. MONOLOG shows total entries found, how many are already in your library, and unmatched titles before anything is saved.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ext.mutedText,
+            )
+            guides.forEach { (platform, exportStep, importStep) ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = ext.elevatedSurface,
+                    border = BorderStroke(1.dp, ext.hairlineBorder),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(platform, style = MaterialTheme.typography.titleMedium)
+                        Text(exportStep, style = MaterialTheme.typography.bodySmall)
+                        Text(importStep, style = MaterialTheme.typography.bodySmall, color = ext.mutedText)
+                    }
+                }
+            }
+            OutlinedButton(
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth().testTag("close_import_guides"),
+            ) {
+                Text("Close")
+            }
+        }
+    }
+}
+
 @Composable
 fun SettingsSwitchItem(
     title: String,
