@@ -171,6 +171,22 @@ data class CachedArtistEntity(
     val updatedAtEpochMs: Long,
 )
 
+@Entity(tableName = "cached_community_posts")
+data class CachedCommunityPostEntity(
+    @PrimaryKey val postId: String,
+    val payloadJson: String,
+    val createdAtEpochMs: Long,
+    val fetchedAtEpochMs: Long,
+)
+
+@Entity(tableName = "cached_public_collections")
+data class CachedPublicCollectionEntity(
+    @PrimaryKey val collectionId: String,
+    val payloadJson: String,
+    val updatedAtEpochMs: Long,
+    val fetchedAtEpochMs: Long,
+)
+
 private const val LIST_SEP = "\u001F"
 
 fun CachedMediaEntity.toDomain(): com.example.data.model.MediaEntry =
@@ -421,6 +437,123 @@ fun com.example.data.model.ArtistProfile.toCachedEntity(): CachedArtistEntity =
         detailsHydrated = detailsHydrated,
         updatedAtEpochMs = System.currentTimeMillis(),
     )
+
+fun CachedCommunityPostEntity.toDomain(): com.example.data.model.DiscussionThread? =
+    decodeCachedDiscussion(payloadJson)
+
+fun com.example.data.model.DiscussionThread.toCachedPostEntity(fetchedAtEpochMs: Long = System.currentTimeMillis()): CachedCommunityPostEntity =
+    CachedCommunityPostEntity(
+        postId = id,
+        payloadJson = encodeCachedDiscussion(this),
+        createdAtEpochMs = createdAtEpochMs,
+        fetchedAtEpochMs = fetchedAtEpochMs,
+    )
+
+fun CachedPublicCollectionEntity.toDomain(): com.example.data.model.PlaylistCollection? =
+    decodeCachedCollection(payloadJson)
+
+fun com.example.data.model.PlaylistCollection.toCachedCollectionEntity(fetchedAtEpochMs: Long = System.currentTimeMillis()): CachedPublicCollectionEntity =
+    CachedPublicCollectionEntity(
+        collectionId = id,
+        payloadJson = encodeCachedCollection(this),
+        updatedAtEpochMs = updatedAtEpochMs,
+        fetchedAtEpochMs = fetchedAtEpochMs,
+    )
+
+private fun encodeCachedDiscussion(thread: com.example.data.model.DiscussionThread): String =
+    runCatching {
+        org.json.JSONObject()
+            .put("id", thread.id)
+            .put("mediaId", thread.mediaId)
+            .put("mediaType", thread.mediaType.name)
+            .put("title", thread.title)
+            .put("body", thread.body)
+            .put("authorName", thread.authorName)
+            .put("hasSpoiler", thread.hasSpoiler)
+            .put("upvoteCount", thread.upvoteCount)
+            .put("upvotedByUser", thread.upvotedByUser)
+            .put("replyCount", thread.replyCount)
+            .put("createdAtEpochMs", thread.createdAtEpochMs)
+            .put("isSeeded", thread.isSeeded)
+            .put("mediaTitle", thread.mediaTitle)
+            .put("authorId", thread.authorId)
+            .put("authorHandle", thread.authorHandle)
+            .put("authorAvatar", thread.authorAvatar)
+            .put("mediaAttachmentType", thread.mediaAttachmentType.name)
+            .put("mediaAttachmentUrl", thread.mediaAttachmentUrl)
+            .toString()
+    }.getOrDefault("")
+
+private fun decodeCachedDiscussion(raw: String): com.example.data.model.DiscussionThread? =
+    runCatching {
+        val obj = org.json.JSONObject(raw)
+        com.example.data.model.DiscussionThread(
+            id = obj.optString("id"),
+            mediaId = obj.optString("mediaId"),
+            mediaType = com.example.data.model.MediaType.fromLabel(obj.optString("mediaType")),
+            title = obj.optString("title"),
+            body = obj.optString("body"),
+            authorName = obj.optString("authorName"),
+            hasSpoiler = obj.optBoolean("hasSpoiler", false),
+            upvoteCount = obj.optInt("upvoteCount", 0),
+            upvotedByUser = obj.optBoolean("upvotedByUser", false),
+            replyCount = obj.optInt("replyCount", 0),
+            createdAtEpochMs = obj.optLong("createdAtEpochMs", 0L),
+            isSeeded = obj.optBoolean("isSeeded", false),
+            mediaTitle = obj.optString("mediaTitle"),
+            authorId = obj.optString("authorId"),
+            authorHandle = obj.optString("authorHandle"),
+            authorAvatar = obj.optString("authorAvatar"),
+            mediaAttachmentType = PostMediaType.fromName(obj.optString("mediaAttachmentType")),
+            mediaAttachmentUrl = obj.optString("mediaAttachmentUrl"),
+        ).takeIf { it.id.isNotBlank() }
+    }.getOrNull()
+
+private fun encodeCachedCollection(collection: com.example.data.model.PlaylistCollection): String =
+    runCatching {
+        org.json.JSONObject()
+            .put("id", collection.id)
+            .put("name", collection.name)
+            .put("sortMode", collection.sortMode.name)
+            .put("mediaIds", org.json.JSONArray(collection.mediaIds))
+            .put("updatedAtEpochMs", collection.updatedAtEpochMs)
+            .put("isPublic", collection.isPublic)
+            .put("description", collection.description)
+            .put("ownerId", collection.ownerId)
+            .put("ownerName", collection.ownerName)
+            .put("ownerHandle", collection.ownerHandle)
+            .put("posterUrls", org.json.JSONArray(collection.posterUrls))
+            .put("saveCount", collection.saveCount)
+            .toString()
+    }.getOrDefault("")
+
+private fun decodeCachedCollection(raw: String): com.example.data.model.PlaylistCollection? =
+    runCatching {
+        val obj = org.json.JSONObject(raw)
+        fun readStringList(key: String): List<String> {
+            val arr = obj.optJSONArray(key) ?: return emptyList()
+            return buildList {
+                for (i in 0 until arr.length()) {
+                    val value = arr.optString(i)
+                    if (value.isNotBlank()) add(value)
+                }
+            }
+        }
+        com.example.data.model.PlaylistCollection(
+            id = obj.optString("id"),
+            name = obj.optString("name"),
+            sortMode = com.example.data.model.PlaylistSortMode.fromName(obj.optString("sortMode")),
+            mediaIds = readStringList("mediaIds"),
+            updatedAtEpochMs = obj.optLong("updatedAtEpochMs", 0L),
+            isPublic = obj.optBoolean("isPublic", true),
+            description = obj.optString("description"),
+            ownerId = obj.optString("ownerId"),
+            ownerName = obj.optString("ownerName"),
+            ownerHandle = obj.optString("ownerHandle"),
+            posterUrls = readStringList("posterUrls"),
+            saveCount = obj.optInt("saveCount", 0),
+        ).takeIf { it.id.isNotBlank() }
+    }.getOrNull()
 
 fun DiscussionEntity.toDomain(): com.example.data.model.DiscussionThread =
     com.example.data.model.DiscussionThread(

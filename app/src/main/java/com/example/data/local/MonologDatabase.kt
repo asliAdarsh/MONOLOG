@@ -20,8 +20,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CachedMediaEntity::class,
         CachedArtistEntity::class,
         EpisodeProgressEntity::class,
+        CachedCommunityPostEntity::class,
+        CachedPublicCollectionEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = false,
 )
 abstract class MonologDatabase : RoomDatabase() {
@@ -163,6 +165,12 @@ abstract class MonologDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                monologMigration8To9Statements().forEach(db::execSQL)
+            }
+        }
+
         fun getInstance(context: Context): MonologDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -170,13 +178,34 @@ abstract class MonologDatabase : RoomDatabase() {
                     MonologDatabase::class.java,
                     "monolog_cache.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                     .build()
                     .also { instance = it }
             }
         }
     }
 }
+
+internal fun monologMigration8To9Statements(): List<String> = listOf(
+    """
+    CREATE TABLE IF NOT EXISTS `cached_community_posts` (
+        `postId` TEXT NOT NULL,
+        `payloadJson` TEXT NOT NULL,
+        `createdAtEpochMs` INTEGER NOT NULL,
+        `fetchedAtEpochMs` INTEGER NOT NULL,
+        PRIMARY KEY(`postId`)
+    )
+    """.trimIndent(),
+    """
+    CREATE TABLE IF NOT EXISTS `cached_public_collections` (
+        `collectionId` TEXT NOT NULL,
+        `payloadJson` TEXT NOT NULL,
+        `updatedAtEpochMs` INTEGER NOT NULL,
+        `fetchedAtEpochMs` INTEGER NOT NULL,
+        PRIMARY KEY(`collectionId`)
+    )
+    """.trimIndent(),
+)
 
 internal fun monologMigration7To8Statements(): List<String> = listOf(
     "ALTER TABLE `cached_media` ADD COLUMN `seasonsJson` TEXT NOT NULL DEFAULT ''",
