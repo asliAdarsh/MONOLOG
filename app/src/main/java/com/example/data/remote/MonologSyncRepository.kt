@@ -6,6 +6,9 @@ import com.example.R
 import com.example.data.local.CommentEntity
 import com.example.data.local.DiscussionEntity
 import com.example.data.local.MediaStateEntity
+import com.example.data.local.toCachedCollectionEntity
+import com.example.data.local.toCachedPostEntity
+import com.example.data.local.toDomain
 import com.example.data.local.MonologDao
 import com.example.data.local.EpisodeProgressEntity
 import com.example.data.local.MonologDatabase
@@ -68,6 +71,8 @@ class MonologSyncRepository(
     private val currentUserId: String,
     private val auth: FirebaseAuth = Firebase.auth,
 ) {
+    private var lastCommunityPostDoc: DocumentSnapshot? = null
+    private var lastPublicCollectionDoc: DocumentSnapshot? = null
     constructor(context: Context, currentUserId: String) : this(
         db = FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id),
@@ -1357,36 +1362,60 @@ class MonologSyncRepository(
     }
 
     fun observePublicCollections(): Flow<List<PlaylistCollection>> =
-        db.collection("publicCollections")
-            .orderBy("updatedAt", Query.Direction.DESCENDING)
-            .limit(80)
-            .snapshots()
-            .map { snap ->
-                snap.toObjects(
-                    FirestorePublicCollection::class.java,
-                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
-                ).map { r ->
-                    PlaylistCollection(
-                        id = r.id,
-                        name = r.name,
-                        sortMode = PlaylistSortMode.fromName(r.sortMode),
-                        mediaIds = r.mediaIds,
-                        updatedAtEpochMs = r.updatedAt?.toDate()?.time ?: System.currentTimeMillis(),
-                        isPublic = true,
-                        description = r.description,
-                        ownerId = r.userId,
-                        ownerName = r.ownerName.ifBlank { "Archivist" },
-                        ownerHandle = r.ownerHandle.ifBlank { "@monolog" },
-                        posterUrls = r.posterUrls.filter { isSafeHttpsUrl(it) }.take(4),
-                        saveCount = r.saveCount.coerceAtLeast(0L).toInt(),
-                    )
-                }
+        dao.observeCachedPublicCollections().map { list ->
+            list.mapNotNull { it.toDomain() }
+        }
+
+    suspend fun loadPublicCollectionsPage(
+        forceRefresh: Boolean = false,
+        loadMore: Boolean = false,
+    ): Result<Int> = runCatching {
+        val now = System.currentTimeMillis()
+        val latest = dao.getLatestPublicCollectionCacheTimestamp() ?: 0L
+        if (!loadMore && !forceRefresh && latest > 0L && now - latest <= FEED_CACHE_TTL_MS) {
+            return@runCatching dao.getCachedPublicCollectionsOnce().size
+        }
+        val collection = db.collection("publicCollections")
+        val baseQuery = collection.orderBy("updatedAt", Query.Direction.DESCENDING)
+        val query = if (loadMore) {
+            val cursor = lastPublicCollectionDoc ?: dao.getOldestPublicCollectionId()?.let { id ->
+                collection.document(id).get().await().takeIf { it.exists() }
             }
-            .catch { error ->
-                if (error is CancellationException && error !is FirebaseFirestoreException) throw error
-                Log.w("MonologSync", "publicCollections listen failed: ${error.message}")
-                emit(emptyList())
-            }
+            if (cursor != null) baseQuery.startAfter(cursor).limit(PUBLIC_COLLECTIONS_PAGE_SIZE.toLong())
+            else baseQuery.limit(PUBLIC_COLLECTIONS_PAGE_SIZE.toLong())
+        } else {
+            lastPublicCollectionDoc = null
+            baseQuery.limit(PUBLIC_COLLECTIONS_PAGE_SIZE.toLong())
+        }
+        val snap = query.get().await()
+        lastPublicCollectionDoc = snap.documents.lastOrNull()
+        val collections = snap.documents.mapNotNull { doc ->
+            val r = doc.toObject(
+                FirestorePublicCollection::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+            ) ?: return@mapNotNull null
+            r.copy(id = doc.id).toDomainPublicCollection()
+        }
+        if (!loadMore) dao.clearCachedPublicCollections()
+        dao.upsertCachedPublicCollections(collections.map { it.toCachedCollectionEntity(now) })
+        collections.size
+    }
+
+    private fun FirestorePublicCollection.toDomainPublicCollection(): PlaylistCollection =
+        PlaylistCollection(
+            id = id,
+            name = name,
+            sortMode = PlaylistSortMode.fromName(sortMode),
+            mediaIds = mediaIds,
+            updatedAtEpochMs = updatedAt?.toDate()?.time ?: System.currentTimeMillis(),
+            isPublic = true,
+            description = description,
+            ownerId = userId,
+            ownerName = ownerName.ifBlank { "Archivist" },
+            ownerHandle = ownerHandle.ifBlank { "@monolog" },
+            posterUrls = posterUrls.filter { isSafeHttpsUrl(it) }.take(4),
+            saveCount = saveCount.coerceAtLeast(0L).toInt(),
+        )
 
     suspend fun fetchPublicCollection(collectionId: String): Result<PlaylistCollection?> = runCatching {
         val docId = collectionId.trim()
@@ -1568,42 +1597,63 @@ class MonologSyncRepository(
     }
 
     fun observeCommunityPosts(): Flow<List<DiscussionThread>> =
-        db.collection("communityPosts")
-            .orderBy("createdAt", Query.Direction.DESCENDING)
-            .limit(100)
-            .snapshots()
-            .map { snap ->
-                snap.toObjects(
-                    FirestoreDiscussion::class.java,
-                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
-                ).map { r ->
-                    DiscussionThread(
-                        id = r.id,
-                        mediaId = r.mediaId,
-                        mediaTitle = r.mediaTitle,
-                        mediaType = MediaType.fromLabel(r.mediaType),
-                        title = r.title,
-                        body = r.body,
-                        authorId = r.userId,
-                        authorName = r.authorName.ifBlank { "Archivist" },
-                        authorHandle = r.authorHandle.ifBlank { "@monolog" },
-                        authorAvatar = r.authorAvatar,
-                        mediaAttachmentType = PostMediaType.fromName(r.mediaAttachmentType),
-                        mediaAttachmentUrl = r.mediaAttachmentUrl,
-                        hasSpoiler = r.hasSpoiler,
-                        upvoteCount = r.upvoteCount.toInt().coerceAtLeast(0),
-                        upvotedByUser = false,
-                        replyCount = r.replyCount.toInt().coerceAtLeast(0),
-                        createdAtEpochMs = r.createdAt?.toDate()?.time ?: System.currentTimeMillis(),
-                        isSeeded = false,
-                    )
-                }
+        dao.observeCachedCommunityPosts().map { list ->
+            list.mapNotNull { it.toDomain() }
+        }
+
+    suspend fun loadCommunityPostsPage(
+        forceRefresh: Boolean = false,
+        loadMore: Boolean = false,
+    ): Result<Int> = runCatching {
+        val now = System.currentTimeMillis()
+        val latest = dao.getLatestCommunityCacheTimestamp() ?: 0L
+        if (!loadMore && !forceRefresh && latest > 0L && now - latest <= FEED_CACHE_TTL_MS) {
+            return@runCatching dao.getCachedCommunityPostsOnce().size
+        }
+        val collection = db.collection("communityPosts")
+        val baseQuery = collection.orderBy("createdAt", Query.Direction.DESCENDING)
+        val query = if (loadMore) {
+            val cursor = lastCommunityPostDoc ?: dao.getOldestCommunityPostId()?.let { id ->
+                collection.document(id).get().await().takeIf { it.exists() }
             }
-            .catch { error ->
-                if (error is CancellationException && error !is FirebaseFirestoreException) throw error
-                Log.w("MonologSync", "communityPosts listen failed: ${error.message}")
-                emit(emptyList())
-            }
+            if (cursor != null) baseQuery.startAfter(cursor).limit(COMMUNITY_POSTS_PAGE_SIZE.toLong())
+            else baseQuery.limit(COMMUNITY_POSTS_PAGE_SIZE.toLong())
+        } else {
+            lastCommunityPostDoc = null
+            baseQuery.limit(COMMUNITY_POSTS_PAGE_SIZE.toLong())
+        }
+        val snap = query.get().await()
+        lastCommunityPostDoc = snap.documents.lastOrNull()
+        val threads = snap.documents.mapNotNull { doc ->
+            val r = doc.toObject(
+                FirestoreDiscussion::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+            ) ?: return@mapNotNull null
+            DiscussionThread(
+                id = doc.id.ifBlank { r.id },
+                mediaId = r.mediaId,
+                mediaTitle = r.mediaTitle,
+                mediaType = MediaType.fromLabel(r.mediaType),
+                title = r.title,
+                body = r.body,
+                authorId = r.userId,
+                authorName = r.authorName.ifBlank { "Archivist" },
+                authorHandle = r.authorHandle.ifBlank { "@monolog" },
+                authorAvatar = r.authorAvatar,
+                mediaAttachmentType = PostMediaType.fromName(r.mediaAttachmentType),
+                mediaAttachmentUrl = r.mediaAttachmentUrl,
+                hasSpoiler = r.hasSpoiler,
+                upvoteCount = r.upvoteCount.toInt().coerceAtLeast(0),
+                upvotedByUser = false,
+                replyCount = r.replyCount.toInt().coerceAtLeast(0),
+                createdAtEpochMs = r.createdAt?.toDate()?.time ?: System.currentTimeMillis(),
+                isSeeded = false,
+            )
+        }
+        if (!loadMore) dao.clearCachedCommunityPosts()
+        dao.upsertCachedCommunityPosts(threads.map { it.toCachedPostEntity(now) })
+        threads.size
+    }
 
     fun observeCommunityComments(postId: String): Flow<List<DiscussionComment>> {
         if (postId.isBlank()) return flowOf(emptyList())
@@ -1892,3 +1942,7 @@ class MonologSyncRepository(
         }
     }
 }
+
+private const val FEED_CACHE_TTL_MS = 7 * 60 * 1000L
+private const val COMMUNITY_POSTS_PAGE_SIZE = 15
+private const val PUBLIC_COLLECTIONS_PAGE_SIZE = 20

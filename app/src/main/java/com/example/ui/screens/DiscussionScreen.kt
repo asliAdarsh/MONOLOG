@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,9 +74,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -148,6 +151,9 @@ fun DiscussionScreen(
     onClearGifs: () -> Unit,
     onOpenMediaDetail: (String) -> Unit,
     onOpenPublicProfile: (String) -> Unit,
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
+    onLoadMore: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalMonologColors.current
@@ -307,26 +313,50 @@ fun DiscussionScreen(
                     }
                 }
             } else {
-                LazyColumn(
+                val listState = rememberLazyListState()
+                LaunchedEffect(listState, filteredThreads.size) {
+                    snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+                        .collect { lastVisible ->
+                            if (filteredThreads.isNotEmpty() && lastVisible >= filteredThreads.lastIndex - 2) {
+                                onLoadMore()
+                            }
+                        }
+                }
+                PullToRefreshBox(
+                    isRefreshing = isRefreshing,
+                    onRefresh = onRefresh,
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(bottom = 92.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(filteredThreads, key = { it.id }) { thread ->
-                        val titleLabel = thread.mediaTitle.ifBlank { mediaById[thread.mediaId]?.title ?: "Selected Title" }
-                        RedditPostCard(
-                            thread = thread,
-                            mediaTitle = titleLabel,
-                            isOwner = thread.authorId == currentUserId,
-                            blurSpoilers = prefs.blurSpoilers,
-                            onOpenThread = { onSelectThread(thread.id) },
-                            onOpenMedia = { onOpenMediaDetail(thread.mediaId) },
-                            onOpenAuthor = { if (thread.authorId.isNotBlank()) onOpenPublicProfile(thread.authorId) },
-                            onUpvote = { onToggleUpvote(thread) },
-                            onPlayVideo = { url -> playingVideoUrl = url },
-                            onEdit = { editingPost = thread },
-                            onDelete = { pendingDeletePost = thread },
-                        )
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 92.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(filteredThreads, key = { it.id }) { thread ->
+                            val titleLabel = thread.mediaTitle.ifBlank { mediaById[thread.mediaId]?.title ?: "Selected Title" }
+                            RedditPostCard(
+                                thread = thread,
+                                mediaTitle = titleLabel,
+                                isOwner = thread.authorId == currentUserId,
+                                blurSpoilers = prefs.blurSpoilers,
+                                onOpenThread = { onSelectThread(thread.id) },
+                                onOpenMedia = { onOpenMediaDetail(thread.mediaId) },
+                                onOpenAuthor = { if (thread.authorId.isNotBlank()) onOpenPublicProfile(thread.authorId) },
+                                onUpvote = { onToggleUpvote(thread) },
+                                onPlayVideo = { url -> playingVideoUrl = url },
+                                onEdit = { editingPost = thread },
+                                onDelete = { pendingDeletePost = thread },
+                            )
+                        }
+                        item(key = "discussion_load_more") {
+                            TextButton(
+                                onClick = onLoadMore,
+                                modifier = Modifier.fillMaxWidth().testTag("discussion_load_more"),
+                            ) {
+                                Text("Load More Posts")
+                            }
+                        }
                     }
                 }
             }

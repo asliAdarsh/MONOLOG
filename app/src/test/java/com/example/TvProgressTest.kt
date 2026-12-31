@@ -2,6 +2,7 @@ package com.example
 
 import android.database.sqlite.SQLiteDatabase
 import com.example.data.local.monologMigration7To8Statements
+import com.example.data.local.monologMigration8To9Statements
 import com.example.data.model.MediaEntry
 import com.example.data.model.MediaType
 import com.example.data.model.StatusTag
@@ -75,6 +76,27 @@ class TvProgressTest {
             ),
         ),
     )
+
+    @Test
+    fun `migration 8 to 9 creates feed caches with cursor columns`() {
+        val db = SQLiteDatabase.create(null)
+        try {
+            monologMigration8To9Statements().forEach(db::execSQL)
+            db.execSQL(
+                "INSERT INTO `cached_community_posts` (`postId`, `payloadJson`, `createdAtEpochMs`, `fetchedAtEpochMs`) VALUES ('p1', '{}', 100, 200)",
+            )
+            db.rawQuery("SELECT `payloadJson`, `fetchedAtEpochMs` FROM `cached_community_posts` WHERE `postId` = 'p1'", null).use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("{}", c.getString(0))
+                assertEquals(200L, c.getLong(1))
+            }
+            db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='cached_public_collections'", null).use { c ->
+                assertTrue(c.moveToFirst())
+            }
+        } finally {
+            db.close()
+        }
+    }
 
     @Test
     fun `up next returns the next unwatched episode and skips finished shows`() {

@@ -190,6 +190,20 @@ class MonologViewModel(
     val publicCollections: StateFlow<List<PlaylistCollection>> = syncRepository.observePublicCollections()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
+    private val _publicCollectionsRefreshing = MutableStateFlow(false)
+    val publicCollectionsRefreshing: StateFlow<Boolean> = _publicCollectionsRefreshing.asStateFlow()
+    private val _publicCollectionsLoadingMore = MutableStateFlow(false)
+    val publicCollectionsLoadingMore: StateFlow<Boolean> = _publicCollectionsLoadingMore.asStateFlow()
+    private val _canLoadMorePublicCollections = MutableStateFlow(true)
+    val canLoadMorePublicCollections: StateFlow<Boolean> = _canLoadMorePublicCollections.asStateFlow()
+
+    private val _communityPostsRefreshing = MutableStateFlow(false)
+    val communityPostsRefreshing: StateFlow<Boolean> = _communityPostsRefreshing.asStateFlow()
+    private val _communityPostsLoadingMore = MutableStateFlow(false)
+    val communityPostsLoadingMore: StateFlow<Boolean> = _communityPostsLoadingMore.asStateFlow()
+    private val _canLoadMoreCommunityPosts = MutableStateFlow(true)
+    val canLoadMoreCommunityPosts: StateFlow<Boolean> = _canLoadMoreCommunityPosts.asStateFlow()
+
     val publicReviews: StateFlow<List<PublicReviewItem>> = syncRepository.observePublicReviews()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
@@ -450,10 +464,75 @@ class MonologViewModel(
 
         refreshExploreFeed(debounce = false)
         refreshExploreShowcase()
+        loadPublicCollectionsPage(forceRefresh = false)
+        loadCommunityPostsPage(forceRefresh = false)
     }
 
     fun selectTab(tab: MainTab) {
         _selectedTab.value = tab
+        when (tab) {
+            MainTab.EXPLORE, MainTab.FOLDERS -> loadPublicCollectionsPage(forceRefresh = false)
+            MainTab.DISCUSSION -> loadCommunityPostsPage(forceRefresh = false)
+            else -> Unit
+        }
+    }
+
+    fun refreshPublicCollections() {
+        loadPublicCollectionsPage(forceRefresh = true)
+    }
+
+    fun loadMorePublicCollections() {
+        loadPublicCollectionsPage(forceRefresh = false, loadMore = true)
+    }
+
+    private fun loadPublicCollectionsPage(forceRefresh: Boolean, loadMore: Boolean = false) {
+        if (loadMore && _publicCollectionsLoadingMore.value) return
+        if (!loadMore && _publicCollectionsRefreshing.value && forceRefresh) return
+        val prefs = preferences.value
+        if (prefs.offlineModeEnabled && forceRefresh) {
+            _statusBanner.value = "Turn off Offline Mode to refresh public collections."
+            return
+        }
+        viewModelScope.launch {
+            if (loadMore) _publicCollectionsLoadingMore.value = true else _publicCollectionsRefreshing.value = true
+            val result = syncRepository.loadPublicCollectionsPage(forceRefresh = forceRefresh, loadMore = loadMore)
+            if (loadMore) _publicCollectionsLoadingMore.value = false else _publicCollectionsRefreshing.value = false
+            result.fold(
+                onSuccess = { count -> if (loadMore) _canLoadMorePublicCollections.value = count > 0 },
+                onFailure = { err ->
+                    if (forceRefresh) _statusBanner.value = "Could not refresh collections: ${err.localizedMessage ?: "try again"}"
+                },
+            )
+        }
+    }
+
+    fun refreshCommunityPosts() {
+        loadCommunityPostsPage(forceRefresh = true)
+    }
+
+    fun loadMoreCommunityPosts() {
+        loadCommunityPostsPage(forceRefresh = false, loadMore = true)
+    }
+
+    private fun loadCommunityPostsPage(forceRefresh: Boolean, loadMore: Boolean = false) {
+        if (loadMore && _communityPostsLoadingMore.value) return
+        if (!loadMore && _communityPostsRefreshing.value && forceRefresh) return
+        val prefs = preferences.value
+        if (prefs.offlineModeEnabled && forceRefresh) {
+            _statusBanner.value = "Turn off Offline Mode to refresh discussion posts."
+            return
+        }
+        viewModelScope.launch {
+            if (loadMore) _communityPostsLoadingMore.value = true else _communityPostsRefreshing.value = true
+            val result = syncRepository.loadCommunityPostsPage(forceRefresh = forceRefresh, loadMore = loadMore)
+            if (loadMore) _communityPostsLoadingMore.value = false else _communityPostsRefreshing.value = false
+            result.fold(
+                onSuccess = { count -> if (loadMore) _canLoadMoreCommunityPosts.value = count > 0 },
+                onFailure = { err ->
+                    if (forceRefresh) _statusBanner.value = "Could not refresh discussion: ${err.localizedMessage ?: "try again"}"
+                },
+            )
+        }
     }
 
     fun selectExploreSectionTab(tab: ExploreSectionTab) {

@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -46,10 +47,12 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -60,10 +63,12 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -125,6 +130,11 @@ fun ExploreScreen(
     onMarkUpNextEpisodeWatched: (UpNextItem) -> Unit,
     categoryPageState: ExploreCategoryPageState,
     publicCollections: List<PlaylistCollection>,
+    publicCollectionsRefreshing: Boolean,
+    publicCollectionsLoadingMore: Boolean,
+    canLoadMorePublicCollections: Boolean,
+    onRefreshPublicCollections: () -> Unit,
+    onLoadMorePublicCollections: () -> Unit,
     publicReviews: List<PublicReviewItem>,
     reviewsSearchQuery: String,
     mediaById: Map<String, MediaEntry>,
@@ -330,6 +340,11 @@ fun ExploreScreen(
                     onToggleSavedCollection = onToggleSavedCollection,
                     onOpenCollection = onOpenPublicCollection,
                     onOpenProfile = onOpenPublicProfile,
+                    isRefreshing = publicCollectionsRefreshing,
+                    isLoadingMore = publicCollectionsLoadingMore,
+                    canLoadMore = canLoadMorePublicCollections,
+                    onRefresh = onRefreshPublicCollections,
+                    onLoadMore = onLoadMorePublicCollections,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -1086,6 +1101,7 @@ private fun LoadMoreButton(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PublicCollectionsFeed(
     collections: List<PlaylistCollection>,
@@ -1096,6 +1112,11 @@ private fun PublicCollectionsFeed(
     onToggleSavedCollection: (PlaylistCollection) -> Unit,
     onOpenCollection: (PlaylistCollection) -> Unit,
     onOpenProfile: (String) -> Unit,
+    isRefreshing: Boolean,
+    isLoadingMore: Boolean,
+    canLoadMore: Boolean,
+    onRefresh: () -> Unit,
+    onLoadMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalMonologColors.current
@@ -1122,14 +1143,30 @@ private fun PublicCollectionsFeed(
                         style = MaterialTheme.typography.bodyMedium,
                         color = ext.mutedText,
                     )
+                    TextButton(onClick = onRefresh) { Text(if (isRefreshing) "Refreshing…" else "Refresh") }
                 }
             }
         }
         return
     }
 
-    LazyColumn(
+    val listState = rememberLazyListState()
+    LaunchedEffect(listState, collections.size, canLoadMore) {
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+            .collect { lastVisible ->
+                if (canLoadMore && !isLoadingMore && lastVisible >= collections.lastIndex - 2) {
+                    onLoadMore()
+                }
+            }
+    }
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
         modifier = modifier.fillMaxWidth(),
+    ) {
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1165,7 +1202,7 @@ private fun PublicCollectionsFeed(
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             HairlineBadge(text = "PUBLIC", filled = true)
-                            HairlineBadge(text = "${pl.mediaIds.size} TITLES")
+                            HairlineBadge(text = "${pl.mediaIds.size} TITLES · ${pl.saveCount} SAVES")
                         }
                         Text(
                             text = pl.name,
@@ -1241,6 +1278,18 @@ private fun PublicCollectionsFeed(
                 }
             }
         }
+        if (canLoadMore) {
+            item(key = "public_collections_load_more") {
+                TextButton(
+                    onClick = onLoadMore,
+                    enabled = !isLoadingMore,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (isLoadingMore) "Loading more…" else "Load More Collections")
+                }
+            }
+        }
+    }
     }
 }
 

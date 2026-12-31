@@ -321,6 +321,12 @@ private fun MonologAppShell(
 
     val publicProfiles by viewModel.publicProfiles.collectAsStateWithLifecycle()
     val publicCollections by viewModel.publicCollections.collectAsStateWithLifecycle()
+    val publicCollectionsRefreshing by viewModel.publicCollectionsRefreshing.collectAsStateWithLifecycle()
+    val publicCollectionsLoadingMore by viewModel.publicCollectionsLoadingMore.collectAsStateWithLifecycle()
+    val canLoadMorePublicCollections by viewModel.canLoadMorePublicCollections.collectAsStateWithLifecycle()
+    val communityPostsRefreshing by viewModel.communityPostsRefreshing.collectAsStateWithLifecycle()
+    val communityPostsLoadingMore by viewModel.communityPostsLoadingMore.collectAsStateWithLifecycle()
+    val canLoadMoreCommunityPosts by viewModel.canLoadMoreCommunityPosts.collectAsStateWithLifecycle()
     val publicReviews by viewModel.publicReviews.collectAsStateWithLifecycle()
     val publicSaveCounts = remember(publicCollections) {
         publicCollections.associate { it.id to it.saveCount }
@@ -536,6 +542,11 @@ private fun MonologAppShell(
                                 onMarkUpNextEpisodeWatched = viewModel::markUpNextEpisodeWatched,
                                 categoryPageState = exploreCategoryPage,
                                 publicCollections = publicCollections,
+                                publicCollectionsRefreshing = publicCollectionsRefreshing,
+                                publicCollectionsLoadingMore = publicCollectionsLoadingMore,
+                                canLoadMorePublicCollections = canLoadMorePublicCollections,
+                                onRefreshPublicCollections = viewModel::refreshPublicCollections,
+                                onLoadMorePublicCollections = viewModel::loadMorePublicCollections,
                                 publicReviews = publicReviews,
                                 reviewsSearchQuery = reviewsSearchQuery,
                                 mediaById = mediaById,
@@ -680,6 +691,9 @@ private fun MonologAppShell(
                                 onClearGifs = viewModel::clearGiphyResults,
                                 onOpenMediaDetail = { viewModel.openMediaDetail(it) },
                                 onOpenPublicProfile = { viewModel.openPublicProfile(it) },
+                                isRefreshing = communityPostsRefreshing,
+                                onRefresh = viewModel::refreshCommunityPosts,
+                                onLoadMore = viewModel::loadMoreCommunityPosts,
                             )
 
                             MainTab.MORE -> MoreScreen(

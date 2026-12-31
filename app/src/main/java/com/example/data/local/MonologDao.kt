@@ -180,4 +180,40 @@ interface MonologDao {
 
     @Query("DELETE FROM episode_progress WHERE userId = :userId")
     suspend fun clearEpisodeProgress(userId: String)
+
+    @Query("SELECT * FROM cached_community_posts ORDER BY createdAtEpochMs DESC")
+    fun observeCachedCommunityPosts(): Flow<List<CachedCommunityPostEntity>>
+
+    @Query("SELECT * FROM cached_community_posts ORDER BY createdAtEpochMs DESC")
+    suspend fun getCachedCommunityPostsOnce(): List<CachedCommunityPostEntity>
+
+    @Query("SELECT MAX(fetchedAtEpochMs) FROM cached_community_posts")
+    suspend fun getLatestCommunityCacheTimestamp(): Long?
+
+    @Query("SELECT postId FROM cached_community_posts ORDER BY createdAtEpochMs ASC LIMIT 1")
+    suspend fun getOldestCommunityPostId(): String?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCachedCommunityPosts(entities: List<CachedCommunityPostEntity>)
+
+    @Query("DELETE FROM cached_community_posts")
+    suspend fun clearCachedCommunityPosts()
+
+    @Query("SELECT * FROM cached_public_collections ORDER BY updatedAtEpochMs DESC")
+    fun observeCachedPublicCollections(): Flow<List<CachedPublicCollectionEntity>>
+
+    @Query("SELECT * FROM cached_public_collections ORDER BY updatedAtEpochMs DESC")
+    suspend fun getCachedPublicCollectionsOnce(): List<CachedPublicCollectionEntity>
+
+    @Query("SELECT MAX(fetchedAtEpochMs) FROM cached_public_collections")
+    suspend fun getLatestPublicCollectionCacheTimestamp(): Long?
+
+    @Query("SELECT collectionId FROM cached_public_collections ORDER BY updatedAtEpochMs ASC LIMIT 1")
+    suspend fun getOldestPublicCollectionId(): String?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCachedPublicCollections(entities: List<CachedPublicCollectionEntity>)
+
+    @Query("DELETE FROM cached_public_collections")
+    suspend fun clearCachedPublicCollections()
 }
