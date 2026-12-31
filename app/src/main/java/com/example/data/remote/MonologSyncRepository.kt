@@ -7,6 +7,7 @@ import com.example.data.local.CommentEntity
 import com.example.data.local.DiscussionEntity
 import com.example.data.local.MediaStateEntity
 import com.example.data.local.MonologDao
+import com.example.data.local.EpisodeProgressEntity
 import com.example.data.local.MonologDatabase
 import com.example.data.local.PendingSyncEntity
 import com.example.data.local.PlaylistEntity
@@ -81,6 +82,53 @@ class MonologSyncRepository(
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
         check(uid == currentUserId) { "Authenticated user mismatch; refusing cross-user access." }
         return uid
+    }
+
+    fun observeEpisodeProgress(): Flow<Map<String, Set<String>>> =
+        dao.observeEpisodeProgress(currentUserId).map { list ->
+            list.asSequence()
+                .filter { it.watched }
+                .groupBy { it.mediaId }
+                .mapValues { (_, rows) -> rows.map { "${it.seasonNumber}:${it.episodeNumber}" }.toSet() }
+        }
+
+    suspend fun setEpisodeWatched(
+        mediaId: String,
+        seasonNumber: Int,
+        episodeNumber: Int,
+        watched: Boolean,
+    ) {
+        dao.upsertEpisodeProgress(
+            EpisodeProgressEntity(
+                userId = currentUserId,
+                mediaId = mediaId,
+                seasonNumber = seasonNumber,
+                episodeNumber = episodeNumber,
+                watched = watched,
+                updatedAtEpochMs = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    suspend fun setSeasonEpisodeProgress(
+        mediaId: String,
+        seasonNumber: Int,
+        episodeNumbers: List<Int>,
+        watchedCount: Int,
+        updatedAtEpochMs: Long = System.currentTimeMillis(),
+    ) {
+        val count = watchedCount.coerceIn(0, episodeNumbers.size)
+        val rows = episodeNumbers.mapIndexed { index, epNum ->
+            EpisodeProgressEntity(
+                userId = currentUserId,
+                mediaId = mediaId,
+                seasonNumber = seasonNumber,
+                episodeNumber = epNum,
+                watched = index < count,
+                updatedAtEpochMs = updatedAtEpochMs,
+            )
+        }
+        if (rows.isNotEmpty()) dao.upsertEpisodeProgressList(rows)
     }
 
     fun observeMediaStates(): Flow<List<UserMediaState>> =

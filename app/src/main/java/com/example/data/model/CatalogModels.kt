@@ -30,6 +30,31 @@ data class MediaEntry(
     val relatedItems: List<RelatedMediaItem> = emptyList(),
     val castMembers: List<CreditMember> = emptyList(),
     val crewMembers: List<CreditMember> = emptyList(),
+    val seasons: List<TvSeason> = emptyList(),
+)
+
+data class TvEpisode(
+    val id: String,
+    val seasonNumber: Int,
+    val episodeNumber: Int,
+    val title: String,
+    val overview: String = "",
+    val airDate: String = "",
+    val stillUrl: String = "",
+)
+
+data class TvSeason(
+    val seasonNumber: Int,
+    val name: String,
+    val overview: String = "",
+    val airDate: String = "",
+    val episodes: List<TvEpisode> = emptyList(),
+)
+
+data class UpNextItem(
+    val show: MediaEntry,
+    val seasonNumber: Int,
+    val episode: TvEpisode,
 )
 
 data class RelatedMediaItem(
@@ -346,6 +371,34 @@ fun defaultExploreShowcaseCategories(): List<ExploreShowcaseCategory> = listOf(
 )
 
 /** Builds a local-only "For You" feed from library and collection signals. */
+fun buildUpNextItems(
+    catalog: List<MediaEntry>,
+    states: Map<String, UserMediaState>,
+    episodeProgress: Map<String, Set<String>>,
+    limit: Int = 6,
+): List<UpNextItem> {
+    return catalog.asSequence()
+        .filter { it.mediaType == MediaType.TV_SHOW && it.seasons.isNotEmpty() }
+        .filter { states[it.id]?.statusTag !in setOf(StatusTag.FINISHED, StatusTag.IGNORED) }
+        .mapNotNull { show ->
+            val watched = episodeProgress[show.id].orEmpty()
+            if (watched.isEmpty()) return@mapNotNull null
+            val orderedSeasons = show.seasons.sortedBy { it.seasonNumber }
+            for (season in orderedSeasons) {
+                val orderedEpisodes = season.episodes.sortedBy { it.episodeNumber }
+                val next = orderedEpisodes.firstOrNull { ep ->
+                    "${season.seasonNumber}:${ep.episodeNumber}" !in watched
+                }
+                if (next != null) {
+                    return@mapNotNull UpNextItem(show, season.seasonNumber, next)
+                }
+            }
+            null
+        }
+        .take(limit)
+        .toList()
+}
+
 fun buildForYouRecommendations(
     candidates: List<MediaEntry>,
     libraryIds: Set<String>,

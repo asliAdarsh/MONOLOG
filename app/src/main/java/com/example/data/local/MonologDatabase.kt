@@ -19,8 +19,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PendingSyncEntity::class,
         CachedMediaEntity::class,
         CachedArtistEntity::class,
+        EpisodeProgressEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class MonologDatabase : RoomDatabase() {
@@ -156,6 +157,12 @@ abstract class MonologDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                monologMigration7To8Statements().forEach(db::execSQL)
+            }
+        }
+
         fun getInstance(context: Context): MonologDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -163,10 +170,25 @@ abstract class MonologDatabase : RoomDatabase() {
                     MonologDatabase::class.java,
                     "monolog_cache.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .build()
                     .also { instance = it }
             }
         }
     }
 }
+
+internal fun monologMigration7To8Statements(): List<String> = listOf(
+    "ALTER TABLE `cached_media` ADD COLUMN `seasonsJson` TEXT NOT NULL DEFAULT ''",
+    """
+    CREATE TABLE IF NOT EXISTS `episode_progress` (
+        `userId` TEXT NOT NULL,
+        `mediaId` TEXT NOT NULL,
+        `seasonNumber` INTEGER NOT NULL,
+        `episodeNumber` INTEGER NOT NULL,
+        `watched` INTEGER NOT NULL,
+        `updatedAtEpochMs` INTEGER NOT NULL,
+        PRIMARY KEY(`userId`, `mediaId`, `seasonNumber`, `episodeNumber`)
+    )
+    """.trimIndent(),
+)
