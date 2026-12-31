@@ -241,6 +241,9 @@ class MonologViewModel(
     private val _searchMediaType = MutableStateFlow<MediaType?>(null)
     val searchMediaType: StateFlow<MediaType?> = _searchMediaType.asStateFlow()
 
+    private val _searchFilter = MutableStateFlow(ExploreFilterState())
+    val searchFilter: StateFlow<ExploreFilterState> = _searchFilter.asStateFlow()
+
     private val _unifiedSearchQuery = MutableStateFlow("")
     val unifiedSearchQuery: StateFlow<String> = _unifiedSearchQuery.asStateFlow()
 
@@ -284,6 +287,9 @@ class MonologViewModel(
 
     private val _discussionMediaType = MutableStateFlow<MediaType?>(null)
     val discussionMediaType: StateFlow<MediaType?> = _discussionMediaType.asStateFlow()
+
+    private val _discussionFilter = MutableStateFlow(ExploreFilterState())
+    val discussionFilter: StateFlow<ExploreFilterState> = _discussionFilter.asStateFlow()
 
     private val _discussionSort = MutableStateFlow(DiscussionSortMode.LATEST)
     val discussionSort: StateFlow<DiscussionSortMode> = _discussionSort.asStateFlow()
@@ -740,6 +746,17 @@ class MonologViewModel(
 
     fun setSearchMediaType(type: MediaType?) {
         _searchMediaType.value = type
+        _searchFilter.value = _searchFilter.value.copy(selectedMediaType = type, selectedGenre = null)
+    }
+
+    fun updateSearchFilter(transform: (ExploreFilterState) -> ExploreFilterState) {
+        _searchFilter.value = transform(_searchFilter.value)
+        _searchMediaType.value = _searchFilter.value.selectedMediaType
+    }
+
+    fun resetSearchFilters() {
+        _searchFilter.value = ExploreFilterState()
+        _searchMediaType.value = null
     }
 
     fun setUnifiedSearchQuery(query: String) {
@@ -1350,6 +1367,17 @@ class MonologViewModel(
 
     fun setDiscussionMediaType(type: MediaType?) {
         _discussionMediaType.value = type
+        _discussionFilter.value = _discussionFilter.value.copy(selectedMediaType = type, selectedGenre = null)
+    }
+
+    fun updateDiscussionFilter(transform: (ExploreFilterState) -> ExploreFilterState) {
+        _discussionFilter.value = transform(_discussionFilter.value)
+        _discussionMediaType.value = _discussionFilter.value.selectedMediaType
+    }
+
+    fun resetDiscussionFilters() {
+        _discussionFilter.value = ExploreFilterState()
+        _discussionMediaType.value = null
     }
 
     fun setDiscussionSort(sort: DiscussionSortMode) {

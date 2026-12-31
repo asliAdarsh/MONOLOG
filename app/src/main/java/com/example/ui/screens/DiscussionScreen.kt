@@ -97,15 +97,17 @@ import coil.request.ImageRequest
 import com.example.data.model.DiscussionComment
 import com.example.data.model.DiscussionSortMode
 import com.example.data.model.DiscussionThread
+import com.example.data.model.ExploreFilterState
 import com.example.data.model.MediaEntry
-import com.example.data.model.MediaType
 import com.example.data.model.PostMediaType
 import com.example.data.model.UserPreferences
 import com.example.data.remote.CloudinaryUploader
 import com.example.data.remote.GiphyGif
 import com.example.data.remote.isSafeHttpsUrl
+import com.example.ui.components.CollapsibleFiltersPanel
 import com.example.ui.components.HairlineBadge
 import com.example.ui.components.MonogramAvatar
+import com.example.ui.components.headerSwipe
 import com.example.ui.components.SpoilerTextBlock
 import com.example.ui.components.decodeImageModel
 import com.example.ui.theme.LocalMonologColors
@@ -122,7 +124,7 @@ fun DiscussionScreen(
     discussions: List<DiscussionThread>,
     activeThreadComments: List<DiscussionComment>,
     query: String,
-    selectedMediaType: MediaType?,
+    filter: ExploreFilterState,
     sortMode: DiscussionSortMode,
     selectedThreadId: String?,
     prefs: UserPreferences,
@@ -130,7 +132,8 @@ fun DiscussionScreen(
     giphyResults: List<GiphyGif>,
     isSearchingGiphy: Boolean,
     onQueryChange: (String) -> Unit,
-    onMediaTypeChange: (MediaType?) -> Unit,
+    onUpdateFilter: ((ExploreFilterState) -> ExploreFilterState) -> Unit,
+    onResetFilters: () -> Unit,
     onSortChange: (DiscussionSortMode) -> Unit,
     onSelectThread: (String?) -> Unit,
     onSearchTitlesForPicker: (String) -> Unit,
@@ -152,19 +155,28 @@ fun DiscussionScreen(
     var editingPost by remember { mutableStateOf<DiscussionThread?>(null) }
     var pendingDeletePost by remember { mutableStateOf<DiscussionThread?>(null) }
     var playingVideoUrl by remember { mutableStateOf<String?>(null) }
+    var discussionHeader by remember { mutableStateOf(0) }
+    var filtersExpanded by remember { mutableStateOf(false) }
 
-    val filteredThreads = remember(discussions, query, selectedMediaType, sortMode, mediaById) {
+    val filteredThreads = remember(discussions, query, filter, sortMode, mediaById, discussionHeader, currentUserId) {
         val q = query.trim().lowercase()
         val matching = discussions.filter { thread ->
-            val mediaTitle = thread.mediaTitle.ifBlank { mediaById[thread.mediaId]?.title.orEmpty() }
-            val matchesType = selectedMediaType == null || thread.mediaType == selectedMediaType
+            if (discussionHeader == 1 && thread.authorId != currentUserId) return@filter false
+            val media = mediaById[thread.mediaId]
+            val mediaTitle = thread.mediaTitle.ifBlank { media?.title.orEmpty() }
+            val matchesType = filter.selectedMediaType == null || thread.mediaType == filter.selectedMediaType
+            val matchesGenre = filter.selectedGenre == null ||
+                media?.genres?.any { it.equals(filter.selectedGenre, ignoreCase = true) } == true
+            val matchesRating = filter.minRating == null || (media?.voteAverage ?: 0.0) >= filter.minRating
+            val matchesYear = (filter.yearFrom == null || (media?.releaseYear ?: 0) >= filter.yearFrom) &&
+                (filter.yearTo == null || (media?.releaseYear ?: Int.MAX_VALUE) <= filter.yearTo)
             val matchesQuery = q.isBlank() ||
                 thread.title.lowercase().contains(q) ||
                 thread.body.lowercase().contains(q) ||
                 thread.authorName.lowercase().contains(q) ||
                 thread.authorHandle.lowercase().contains(q) ||
                 mediaTitle.lowercase().contains(q)
-            matchesType && matchesQuery
+            matchesType && matchesGenre && matchesRating && matchesYear && matchesQuery
         }
         when (sortMode) {
             DiscussionSortMode.LATEST -> matching.sortedByDescending { it.createdAtEpochMs }
@@ -177,6 +189,11 @@ fun DiscussionScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .headerSwipe(
+                    index = discussionHeader,
+                    count = 2,
+                    onIndexChange = { discussionHeader = it },
+                )
                 .padding(horizontal = 16.dp),
         ) {
             Spacer(modifier = Modifier.height(10.dp))
@@ -191,6 +208,26 @@ fun DiscussionScreen(
             }
 
             Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf("Community", "My Posts").forEachIndexed { index, label ->
+                    FilterChip(
+                        selected = discussionHeader == index,
+                        onClick = { discussionHeader = index },
+                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                        modifier = Modifier.testTag("discussion_header_${if (index == 0) "community" else "my_posts"}"),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
 
             OutlinedTextField(
                 value = query,
@@ -213,6 +250,18 @@ fun DiscussionScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
+            CollapsibleFiltersPanel(
+                filter = filter,
+                expanded = filtersExpanded,
+                onToggleExpanded = { filtersExpanded = !filtersExpanded },
+                onUpdateFilter = onUpdateFilter,
+                onReset = onResetFilters,
+                includeSortOrder = false,
+                includeMediaTypeSelector = true,
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -220,19 +269,6 @@ fun DiscussionScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                (listOf<MediaType?>(null) + MediaType.entries).forEach { type ->
-                    val selected = selectedMediaType == type
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onMediaTypeChange(type) },
-                        label = { Text(type?.label ?: "All", style = MaterialTheme.typography.labelSmall) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                        ),
-                    )
-                }
-                Spacer(modifier = Modifier.width(4.dp))
                 DiscussionSortMode.entries.forEach { mode ->
                     val selected = sortMode == mode
                     FilterChip(

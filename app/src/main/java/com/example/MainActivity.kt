@@ -278,6 +278,7 @@ private fun MonologAppShell(
     val searchHubMode by viewModel.searchHubMode.collectAsStateWithLifecycle()
     val searchCategoryTab by viewModel.searchCategoryTab.collectAsStateWithLifecycle()
     val searchMediaType by viewModel.searchMediaType.collectAsStateWithLifecycle()
+    val searchFilter by viewModel.searchFilter.collectAsStateWithLifecycle()
     val searchHistoryByCategory by viewModel.searchHistoryByCategory.collectAsStateWithLifecycle()
     val unifiedSearchQuery by viewModel.unifiedSearchQuery.collectAsStateWithLifecycle()
     val unifiedFilmResults by viewModel.unifiedFilmResults.collectAsStateWithLifecycle()
@@ -310,6 +311,7 @@ private fun MonologAppShell(
 
     val discussionQuery by viewModel.discussionQuery.collectAsStateWithLifecycle()
     val discussionMediaType by viewModel.discussionMediaType.collectAsStateWithLifecycle()
+    val discussionFilter by viewModel.discussionFilter.collectAsStateWithLifecycle()
     val discussionSort by viewModel.discussionSort.collectAsStateWithLifecycle()
     val selectedDiscussionId by viewModel.selectedDiscussionId.collectAsStateWithLifecycle()
     val activeDiscussionComments by viewModel.activeDiscussionComments.collectAsStateWithLifecycle()
@@ -484,6 +486,7 @@ private fun MonologAppShell(
 
                     HorizontalPager(
                         state = pagerState,
+                        userScrollEnabled = false,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxSize()
@@ -574,7 +577,7 @@ private fun MonologAppShell(
                                 unifiedPeopleResults = unifiedPeopleResults,
                                 isUnifiedSearching = isUnifiedSearching,
                                 searchHistory = searchHistoryByCategory[searchCategoryTab].orEmpty(),
-                                searchMediaType = searchMediaType,
+                                searchFilter = searchFilter,
                                 savedCollectionIds = savedCollectionIds,
                                 currentUserId = viewModel.currentUserId,
                                 catalog = cachedMedia,
@@ -596,7 +599,8 @@ private fun MonologAppShell(
                                 onSelectSearchHistory = { q -> viewModel.runUnifiedSearch(q, debounce = false) },
                                 onRemoveSearchHistory = { q -> viewModel.removeSearchHistory(searchCategoryTab, q) },
                                 onClearSearchHistory = { viewModel.clearSearchHistory(searchCategoryTab) },
-                                onSelectSearchMediaType = viewModel::setSearchMediaType,
+                                onUpdateSearchFilter = viewModel::updateSearchFilter,
+                                onResetSearchFilters = viewModel::resetSearchFilters,
                                 onToggleSavedCollection = viewModel::toggleSavedCollection,
                                 onQueryChange = viewModel::setAiQuery,
                                 onRunSearch = viewModel::runAiStorySearch,
@@ -623,7 +627,7 @@ private fun MonologAppShell(
                                 discussions = discussions,
                                 activeThreadComments = activeDiscussionComments,
                                 query = discussionQuery,
-                                selectedMediaType = discussionMediaType,
+                                filter = discussionFilter,
                                 sortMode = discussionSort,
                                 selectedThreadId = selectedDiscussionId,
                                 prefs = prefs,
@@ -631,7 +635,8 @@ private fun MonologAppShell(
                                 giphyResults = giphySearchResults,
                                 isSearchingGiphy = isSearchingGiphy,
                                 onQueryChange = viewModel::setDiscussionQuery,
-                                onMediaTypeChange = viewModel::setDiscussionMediaType,
+                                onUpdateFilter = viewModel::updateDiscussionFilter,
+                                onResetFilters = viewModel::resetDiscussionFilters,
                                 onSortChange = viewModel::setDiscussionSort,
                                 onSelectThread = viewModel::openDiscussionThread,
                                 onSearchTitlesForPicker = viewModel::searchTitlesForDiscussionPicker,
