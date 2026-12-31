@@ -206,7 +206,7 @@ fun FoldersScreen(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    val tabs = listOf("Collections", "Status", "Genres & Platforms", "Directors & Actors")
+                    val tabs = listOf("Collections", "Status", "Genres", "Artists")
                     ScrollableTabRow(
                         selectedTabIndex = sectionTab,
                         edgePadding = 0.dp,
@@ -528,6 +528,10 @@ fun FoldersScreen(
                         }
 
                         3 -> {
+                            val collectionMediaIds = playlists.flatMap { it.mediaIds }.toSet()
+                            val collectionArtists = artists.filter { artist ->
+                                artist.credits.any { it in collectionMediaIds }
+                            }
                             if (isGridMode) {
                                 BoxWithConstraints(modifier = Modifier.weight(1f)) {
                                     val columns = if (maxWidth >= 600.dp) 3 else 2
@@ -537,8 +541,8 @@ fun FoldersScreen(
                                         verticalArrangement = Arrangement.spacedBy(10.dp),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        items(artists, key = { it.id }) { artist ->
-                                            val inLibraryCount = artist.credits.count { mediaStates[it]?.statusTag != null }
+                                        items(collectionArtists, key = { it.id }) { artist ->
+                                            val inLibraryCount = artist.credits.count { it in collectionMediaIds }
                                             Surface(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -578,8 +582,8 @@ fun FoldersScreen(
                                     contentPadding = PaddingValues(bottom = 24.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    items(artists, key = { it.id }) { artist ->
-                                        val inLibraryCount = artist.credits.count { mediaStates[it]?.statusTag != null }
+                                    items(collectionArtists, key = { it.id }) { artist ->
+                                        val inLibraryCount = artist.credits.count { it in collectionMediaIds }
                                         Surface(
                                             modifier = Modifier
                                                 .fillMaxWidth()

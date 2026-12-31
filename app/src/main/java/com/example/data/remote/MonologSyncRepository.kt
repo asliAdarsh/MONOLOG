@@ -1388,6 +1388,31 @@ class MonologSyncRepository(
                 emit(emptyList())
             }
 
+    suspend fun fetchPublicCollection(collectionId: String): Result<PlaylistCollection?> = runCatching {
+        val docId = collectionId.trim()
+        if (docId.isBlank()) return@runCatching null
+        val doc = db.collection("publicCollections").document(docId).get().await()
+        if (!doc.exists()) return@runCatching null
+        val r = doc.toObject(
+            FirestorePublicCollection::class.java,
+            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+        ) ?: return@runCatching null
+        PlaylistCollection(
+            id = docId,
+            name = r.name,
+            sortMode = PlaylistSortMode.fromName(r.sortMode),
+            mediaIds = r.mediaIds,
+            updatedAtEpochMs = r.updatedAt?.toDate()?.time ?: System.currentTimeMillis(),
+            isPublic = true,
+            description = r.description,
+            ownerId = r.userId,
+            ownerName = r.ownerName.ifBlank { "Archivist" },
+            ownerHandle = r.ownerHandle.ifBlank { "@monolog" },
+            posterUrls = r.posterUrls.filter { isSafeHttpsUrl(it) }.take(4),
+            saveCount = r.saveCount.coerceAtLeast(0L).toInt(),
+        )
+    }
+
     suspend fun pushPublicCollection(
         playlist: PlaylistCollection,
         prefs: UserPreferences,
