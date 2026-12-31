@@ -481,6 +481,30 @@ class MonologViewModel(
          }
      }
 
+    fun openPublicCollectionById(collectionId: String) {
+        val id = collectionId.trim()
+        if (id.isBlank()) return
+        viewModelScope.launch {
+            val prefs = preferences.value
+            if (prefs.offlineModeEnabled) {
+                _statusBanner.value = "Turn off Offline Mode to open shared collections."
+                return@launch
+            }
+            syncRepository.fetchPublicCollection(id).fold(
+                onSuccess = { collection ->
+                    if (collection == null) {
+                        _statusBanner.value = "Collection not found or is no longer public."
+                    } else {
+                        openPublicCollection(collection)
+                    }
+                },
+                onFailure = { err ->
+                    _statusBanner.value = "Could not open shared collection: ${err.localizedMessage ?: "try again"}"
+                },
+            )
+        }
+    }
+
     fun toggleSavedCollection(collection: PlaylistCollection) {
         val currentlySaved = savedCollections.value.any { it.id == collection.id }
         val canTrackRemoteCount = collection.ownerId.isNotBlank() && collection.ownerId != currentUserId
