@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -122,6 +123,7 @@ fun ExploreScreen(
     isLoadingMore: Boolean,
     canLoadMore: Boolean,
     noticeMessage: String?,
+    networkError: Boolean,
     sectionTab: ExploreSectionTab,
     showBannerCarousel: Boolean,
     showcaseSections: List<ExploreCarouselSection>,
@@ -154,6 +156,7 @@ fun ExploreScreen(
     onResetFilters: () -> Unit,
     onLoadMore: () -> Unit,
     onRefresh: () -> Unit,
+    onGoOfflineMode: () -> Unit,
     onToggleViewMode: () -> Unit,
     onOpenDetail: (String) -> Unit,
     onOpenAddToCollection: (MediaEntry) -> Unit,
@@ -188,6 +191,7 @@ fun ExploreScreen(
             onLoadMore = onLoadMoreShowcaseCategory,
             onRetry = onRetryShowcaseCategory,
             onClose = onCloseShowcaseCategory,
+            onGoOfflineMode = onGoOfflineMode,
             modifier = modifier,
         )
         return
@@ -335,6 +339,8 @@ fun ExploreScreen(
                     isLoadingMore = isLoadingMore,
                     canLoadMore = canLoadMore,
                     noticeMessage = noticeMessage,
+                    networkError = networkError,
+                    onGoOfflineMode = onGoOfflineMode,
                     onUpdateFilter = onUpdateFilter,
                     onResetFilters = onResetFilters,
                     onLoadMore = onLoadMore,
@@ -417,6 +423,8 @@ private fun FilmsExploreContent(
     isLoadingMore: Boolean,
     canLoadMore: Boolean,
     noticeMessage: String?,
+    networkError: Boolean,
+    onGoOfflineMode: () -> Unit,
     onUpdateFilter: ((ExploreFilterState) -> ExploreFilterState) -> Unit,
     onResetFilters: () -> Unit,
     onLoadMore: () -> Unit,
@@ -516,7 +524,26 @@ private fun FilmsExploreContent(
         }
     }
 
-    if (showShowcase) {
+    if (networkError && entries.isEmpty()) {
+        LazyColumn(
+            modifier = modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item(key = "explore_header") { ExploreHeaderItems() }
+            item(key = "explore_network_error") {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    NetworkOfflineError(
+                        onRetry = onRefresh,
+                        onGoOffline = onGoOfflineMode,
+                    )
+                }
+            }
+        }
+    } else if (showShowcase) {
         LazyColumn(
             modifier = modifier.fillMaxWidth(),
             contentPadding = PaddingValues(bottom = 28.dp),
@@ -863,6 +890,7 @@ private fun ExploreCategoryPageContent(
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
     onClose: () -> Unit,
+    onGoOfflineMode: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val category = state.category ?: return
@@ -902,6 +930,15 @@ private fun ExploreCategoryPageContent(
                 contentAlignment = Alignment.Center,
             ) {
                 CircularProgressIndicator(modifier = Modifier.size(30.dp))
+            }
+            state.networkError -> Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                NetworkOfflineError(
+                    onRetry = onRetry,
+                    onGoOffline = onGoOfflineMode,
+                )
             }
             state.entries.isEmpty() -> Box(
                 modifier = Modifier.fillMaxSize(),
@@ -1484,6 +1521,64 @@ private fun PublicReviewsFeed(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NetworkOfflineError(
+    onRetry: () -> Unit,
+    onGoOffline: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val ext = LocalMonologColors.current
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, ext.hairlineBorder),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("explore_network_error"),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 22.dp, vertical = 26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.WifiOff,
+                contentDescription = null,
+                tint = ext.mutedText,
+                modifier = Modifier.size(34.dp),
+            )
+            Text(
+                text = "No internet connection",
+                style = MaterialTheme.typography.headlineSmall,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Text(
+                text = "Check your connection and retry, or continue with your cached library in Offline Mode.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ext.mutedText,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            ) {
+                Button(
+                    onClick = onRetry,
+                    modifier = Modifier.testTag("explore_network_retry"),
+                ) {
+                    Text("Retry")
+                }
+                OutlinedButton(
+                    onClick = onGoOffline,
+                    modifier = Modifier.testTag("explore_go_offline"),
+                ) {
+                    Text("Go Offline Mode")
                 }
             }
         }

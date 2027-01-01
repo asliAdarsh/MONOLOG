@@ -258,6 +258,28 @@ data class ExploreCategoryPageState(
     val isLoadingMore: Boolean = false,
     val canLoadMore: Boolean = false,
     val errorMessage: String? = null,
+    val networkError: Boolean = false,
+)
+
+fun forYouExploreShowcaseCategories(): List<ExploreShowcaseCategory> = listOf(
+    ExploreShowcaseCategory(
+        id = "for_you_movies",
+        title = "For You · Movies",
+        subtitle = "Picked locally from your movie taste",
+        filter = ExploreFilterState(selectedMediaType = MediaType.MOVIE, sortOrder = SortOrder.POPULAR),
+    ),
+    ExploreShowcaseCategory(
+        id = "for_you_tv",
+        title = "For You · TV Shows",
+        subtitle = "Series matched to your television taste",
+        filter = ExploreFilterState(selectedMediaType = MediaType.TV_SHOW, sortOrder = SortOrder.POPULAR),
+    ),
+    ExploreShowcaseCategory(
+        id = "for_you_anime",
+        title = "For You · Anime",
+        subtitle = "Anime matched to your animation taste",
+        filter = ExploreFilterState(selectedMediaType = MediaType.ANIME, sortOrder = SortOrder.POPULAR),
+    ),
 )
 
 fun defaultExploreShowcaseCategories(): List<ExploreShowcaseCategory> = listOf(

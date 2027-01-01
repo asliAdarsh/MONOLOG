@@ -9,6 +9,8 @@ import com.example.data.model.UserMediaState
 import com.example.data.model.buildForYouRecommendations
 import com.example.data.model.defaultExploreShowcaseCategories
 import com.example.data.model.filterExploreShowcaseEntries
+import com.example.data.model.forYouExploreShowcaseCategories
+import com.example.data.remote.isNetworkUnavailableError
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -44,6 +46,24 @@ class ExploreShowcaseTest {
         assertTrue(ids.containsAll(listOf("top_rated_movies", "genre_crime", "genre_psych_thriller")))
         assertTrue(ids.none { it.startsWith("award_") })
         assertEquals(ids.size, ids.distinct().size)
+    }
+
+    @Test
+    fun `for you rows exist for movies tv and anime`() {
+        val categories = forYouExploreShowcaseCategories()
+        assertEquals(
+            listOf(MediaType.MOVIE, MediaType.TV_SHOW, MediaType.ANIME),
+            categories.mapNotNull { it.filter.selectedMediaType },
+        )
+        assertEquals(categories.size, categories.map { it.id }.distinct().size)
+    }
+
+    @Test
+    fun `network errors are recognized through nested causes`() {
+        assertTrue(isNetworkUnavailableError(java.net.UnknownHostException("api.themoviedb.org")))
+        assertTrue(isNetworkUnavailableError(RuntimeException(java.net.ConnectException("refused"))))
+        assertTrue(!isNetworkUnavailableError(IllegalStateException("parse failed")))
+        assertTrue(!isNetworkUnavailableError(null))
     }
 
     @Test

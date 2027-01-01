@@ -291,6 +291,7 @@ private fun MonologAppShell(
     val isExploreLoadingMore by viewModel.isExploreLoadingMore.collectAsStateWithLifecycle()
     val canLoadMoreExplore by viewModel.canLoadMoreExplore.collectAsStateWithLifecycle()
     val exploreNotice by viewModel.exploreNotice.collectAsStateWithLifecycle()
+    val exploreNetworkError by viewModel.exploreNetworkError.collectAsStateWithLifecycle()
     val exploreShowcase by viewModel.exploreShowcase.collectAsStateWithLifecycle()
     val exploreForYou by viewModel.exploreForYou.collectAsStateWithLifecycle()
     val exploreCategoryPage by viewModel.exploreCategoryPage.collectAsStateWithLifecycle()
@@ -537,6 +538,7 @@ private fun MonologAppShell(
                                 isLoadingMore = isExploreLoadingMore,
                                 canLoadMore = canLoadMoreExplore,
                                 noticeMessage = exploreNotice,
+                                networkError = exploreNetworkError,
                                 sectionTab = exploreSectionTab,
                                 showBannerCarousel = showBannerCarousel,
                                 showcaseSections = exploreShowcase,
@@ -571,6 +573,7 @@ private fun MonologAppShell(
                                 onResetFilters = viewModel::resetExploreFilters,
                                 onLoadMore = viewModel::loadNextExplorePage,
                                 onRefresh = { viewModel.refreshExploreFeed(debounce = false) },
+                                onGoOfflineMode = viewModel::switchToOfflineMode,
                                 onToggleViewMode = {
                                     viewModel.updatePreferences { p ->
                                         p.copy(viewMode = if (p.viewMode == ViewMode.GRID) ViewMode.ROWS else ViewMode.GRID)
