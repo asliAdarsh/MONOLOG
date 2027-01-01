@@ -109,6 +109,8 @@ import com.example.data.remote.GiphyGif
 import com.example.data.remote.isSafeHttpsUrl
 import com.example.ui.components.CollapsibleFiltersPanel
 import com.example.ui.components.HairlineBadge
+import com.example.ui.components.MediaListSkeleton
+import com.example.ui.components.rememberSlowLoading
 import com.example.ui.components.MonogramAvatar
 import com.example.ui.components.headerSwipe
 import com.example.ui.components.SpoilerTextBlock
@@ -190,6 +192,7 @@ fun DiscussionScreen(
             DiscussionSortMode.MOST_UPVOTED -> matching.sortedByDescending { it.upvoteCount }
         }
     }
+    val showSlowSkeleton = rememberSlowLoading(filteredThreads.isEmpty() && isRefreshing)
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(
@@ -287,7 +290,12 @@ fun DiscussionScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            if (filteredThreads.isEmpty()) {
+            if (filteredThreads.isEmpty() && showSlowSkeleton) {
+                MediaListSkeleton(
+                    count = 4,
+                    modifier = Modifier.weight(1f),
+                )
+            } else if (filteredThreads.isEmpty()) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
