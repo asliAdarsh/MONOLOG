@@ -44,7 +44,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -74,13 +73,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.ArtistProfile
 import com.example.data.model.MediaEntry
-import com.example.data.model.MonologTaxonomies
 import com.example.data.model.PlaylistCollection
 import com.example.data.model.PlaylistSortMode
 import com.example.data.model.StatusTag
@@ -94,7 +91,6 @@ import com.example.ui.components.headerSwipe
 import com.example.ui.components.MediaGridCard
 import com.example.ui.components.MediaRowItem
 import com.example.ui.components.MonogramAvatar
-import com.example.ui.components.sharePublicCollection
 import com.example.ui.theme.LocalMonologColors
 
 private enum class CollectionFilter(val label: String) {
@@ -138,12 +134,10 @@ fun FoldersScreen(
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalMonologColors.current
-    val context = LocalContext.current
     val mediaById = remember(catalog) { catalog.associateBy { it.id } }
     var sectionTab by remember { mutableIntStateOf(0) }
     var collectionFilter by remember { mutableStateOf(CollectionFilter.ALL) }
     var activeView by remember { mutableStateOf<ActiveCollectionView>(ActiveCollectionView.Root) }
-    var showEmptyTaxonomies by remember { mutableStateOf(false) }
     var isGridMode by remember { mutableStateOf(true) }
 
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -306,7 +300,6 @@ fun FoldersScreen(
                                                 posterUrls = posters,
                                                 grayscaleArtwork = prefs.grayscaleArtwork,
                                                 onOpen = { onOpenPublicCollection(pl) },
-                                                onShare = { sharePublicCollection(context, pl, mediaById) },
                                                 onRemoveSaved = { pendingRemoveSaved = pl },
                                             )
                                         }
@@ -330,7 +323,6 @@ fun FoldersScreen(
                                             posterUrls = posters,
                                             grayscaleArtwork = prefs.grayscaleArtwork,
                                             onOpen = { onOpenPublicCollection(pl) },
-                                            onShare = { sharePublicCollection(context, pl, mediaById) },
                                             onRemoveSaved = { pendingRemoveSaved = pl },
                                         )
                                     }
@@ -353,7 +345,6 @@ fun FoldersScreen(
                                                 posterUrls = posters,
                                                 grayscaleArtwork = prefs.grayscaleArtwork,
                                                 onOpen = { activeView = ActiveCollectionView.Playlist(pl.id) },
-                                                onShare = { sharePublicCollection(context, pl, mediaById) },
                                                 onEdit = {
                                                     editingPlaylist = pl
                                                     editName = pl.name
@@ -381,7 +372,6 @@ fun FoldersScreen(
                                             posterUrls = posters,
                                             grayscaleArtwork = prefs.grayscaleArtwork,
                                             onOpen = { activeView = ActiveCollectionView.Playlist(pl.id) },
-                                            onShare = { sharePublicCollection(context, pl, mediaById) },
                                             onEdit = {
                                                 editingPlaylist = pl
                                                 editName = pl.name
@@ -437,16 +427,19 @@ fun FoldersScreen(
                         }
 
                         2 -> {
-                            val allPlatforms = MonologTaxonomies.STREAMING_PLATFORMS.map { p ->
-                                Triple(p, true, catalog.count { it.platform == p })
-                            }
-                            val allGenres = (MonologTaxonomies.MOVIE_GENRES + MonologTaxonomies.ANIME_GENRES)
-                                .distinct()
+                            val collectionMediaIds = playlists.flatMap { it.mediaIds }.toSet()
+                            val collectionEntries = catalog.filter { it.id in collectionMediaIds }
+                            val genres = collectionEntries
+                                .flatMap { it.genres }
+                                .filter { it.isNotBlank() }
+                                .distinctBy { it.lowercase() }
                                 .sorted()
-                                .map { g ->
-                                    Triple(g, false, catalog.count { entry -> entry.genres.any { it.equals(g, true) } })
+                                .map { genre ->
+                                    genre to collectionEntries.count { entry ->
+                                        entry.genres.any { it.equals(genre, ignoreCase = true) }
+                                    }
                                 }
-                            val combined = (allPlatforms + allGenres).filter { showEmptyTaxonomies || it.third > 0 }
+                                .filter { it.second > 0 }
 
                             if (isGridMode) {
                                 BoxWithConstraints(modifier = Modifier.weight(1f)) {
@@ -457,33 +450,22 @@ fun FoldersScreen(
                                         verticalArrangement = Arrangement.spacedBy(10.dp),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        item(span = { GridItemSpan(maxLineSpan) }) {
-                                            Surface(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                shape = RoundedCornerShape(10.dp),
-                                                color = ext.elevatedSurface,
-                                                border = BorderStroke(1.dp, ext.hairlineBorder),
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                ) {
-                                                    Text("Show empty taxonomy groups", style = MaterialTheme.typography.bodyMedium)
-                                                    Switch(
-                                                        checked = showEmptyTaxonomies,
-                                                        onCheckedChange = { showEmptyTaxonomies = it },
-                                                        modifier = Modifier.testTag("toggle_empty_taxonomies"),
-                                                    )
-                                                }
+                                        if (genres.isEmpty()) {
+                                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                                EmptyCollectionCard(
+                                                    title = "No collection genres yet",
+                                                    subtitle = "Add titles to collections to see their genres grouped here.",
+                                                    buttonLabel = "Create Collection",
+                                                    onAction = { showCreateDialog = true },
+                                                )
                                             }
                                         }
-                                        items(combined, key = { "${it.second}_${it.first}" }) { (label, isPlat, count) ->
+                                        items(genres, key = { it.first.lowercase() }) { (label, count) ->
                                             CollectionIndexGridCard(
                                                 title = label,
                                                 subtitle = "$count titles",
-                                                badge = if (isPlat) "PLATFORM" else "GENRE",
-                                                onClick = { activeView = ActiveCollectionView.Taxonomy(label, isPlat) },
+                                                badge = "GENRE",
+                                                onClick = { activeView = ActiveCollectionView.Taxonomy(label, false) },
                                             )
                                         }
                                     }
@@ -494,33 +476,22 @@ fun FoldersScreen(
                                     contentPadding = PaddingValues(bottom = 24.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    item {
-                                        Surface(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = ext.elevatedSurface,
-                                            border = BorderStroke(1.dp, ext.hairlineBorder),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                            ) {
-                                                Text("Show empty taxonomy groups", style = MaterialTheme.typography.bodyMedium)
-                                                Switch(
-                                                    checked = showEmptyTaxonomies,
-                                                    onCheckedChange = { showEmptyTaxonomies = it },
-                                                    modifier = Modifier.testTag("toggle_empty_taxonomies"),
-                                                )
-                                            }
+                                    if (genres.isEmpty()) {
+                                        item {
+                                            EmptyCollectionCard(
+                                                title = "No collection genres yet",
+                                                subtitle = "Add titles to collections to see their genres grouped here.",
+                                                buttonLabel = "Create Collection",
+                                                onAction = { showCreateDialog = true },
+                                            )
                                         }
                                     }
-                                    items(combined, key = { "${it.second}_${it.first}" }) { (label, isPlat, count) ->
+                                    items(genres, key = { it.first.lowercase() }) { (label, count) ->
                                         CollectionIndexRow(
                                             title = label,
                                             subtitle = "$count titles",
-                                            badge = if (isPlat) "PLATFORM" else "GENRE",
-                                            onClick = { activeView = ActiveCollectionView.Taxonomy(label, isPlat) },
+                                            badge = "GENRE",
+                                            onClick = { activeView = ActiveCollectionView.Taxonomy(label, false) },
                                         )
                                     }
                                 }
@@ -529,9 +500,18 @@ fun FoldersScreen(
 
                         3 -> {
                             val collectionMediaIds = playlists.flatMap { it.mediaIds }.toSet()
+                            val collectionEntries = catalog.filter { it.id in collectionMediaIds }
+                            val castIds = collectionEntries.flatMap { it.castIds }.toSet()
+                            val directorNames = collectionEntries.map { it.director.trim().lowercase() }
+                                .filter { it.isNotBlank() }
+                                .toSet()
                             val collectionArtists = artists.filter { artist ->
-                                artist.credits.any { it in collectionMediaIds }
-                            }
+                                artist.credits.any { it in collectionMediaIds } && (
+                                    artist.id in castIds ||
+                                        artist.primaryRole.contains("director", ignoreCase = true) ||
+                                        artist.name.trim().lowercase() in directorNames
+                                    )
+                            }.distinctBy { it.id }
                             if (isGridMode) {
                                 BoxWithConstraints(modifier = Modifier.weight(1f)) {
                                     val columns = if (maxWidth >= 600.dp) 3 else 2
@@ -671,14 +651,6 @@ fun FoldersScreen(
                                         text = if (playlist.isPublic) "PUBLIC" else "PRIVATE",
                                         filled = playlist.isPublic,
                                     )
-                                }
-                            }
-                            if (playlist.isPublic) {
-                                IconButton(
-                                    onClick = { sharePublicCollection(context, playlist, mediaById) },
-                                    modifier = Modifier.testTag("detail_share_own_collection"),
-                                ) {
-                                    Icon(Icons.Outlined.Share, contentDescription = "Share collection")
                                 }
                             }
                             IconButton(onClick = { isGridMode = !isGridMode }) {
@@ -861,9 +833,10 @@ fun FoldersScreen(
                 }
 
                 is ActiveCollectionView.Taxonomy -> {
+                    val collectionMediaIds = playlists.flatMap { it.mediaIds }.toSet()
                     val items = catalog.filter { entry ->
-                        if (view.isPlatform) entry.platform == view.label
-                        else entry.genres.any { it.equals(view.label, ignoreCase = true) }
+                        entry.id in collectionMediaIds &&
+                            entry.genres.any { it.equals(view.label, ignoreCase = true) }
                     }
                     CollectionDetailEntries(
                         title = view.label,
@@ -934,7 +907,7 @@ fun FoldersScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Publish Publicly", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "Share this collection in Explore & on your profile.",
+                                "Publish this collection in Explore & on your profile.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ext.mutedText,
                             )
@@ -1118,7 +1091,6 @@ private fun CollectionEntryMenu(
 @Composable
 private fun CollectionActionMenuItems(
     playlist: PlaylistCollection,
-    onShare: () -> Unit,
     onEdit: () -> Unit,
     onTogglePublic: () -> Unit,
     onDelete: () -> Unit,
@@ -1145,16 +1117,6 @@ private fun CollectionActionMenuItems(
             onTogglePublic()
         },
     )
-    if (playlist.isPublic) {
-        DropdownMenuItem(
-            leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
-            text = { Text("Share Collection") },
-            onClick = {
-                closeMenu()
-                onShare()
-            },
-        )
-    }
     DropdownMenuItem(
         leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null) },
         text = { Text("Delete Collection") },
@@ -1292,7 +1254,6 @@ private fun SavedCollectionGridCard(
     posterUrls: List<String>,
     grayscaleArtwork: Boolean,
     onOpen: () -> Unit,
-    onShare: () -> Unit,
     onRemoveSaved: () -> Unit,
 ) {
     val ext = LocalMonologColors.current
@@ -1346,14 +1307,6 @@ private fun SavedCollectionGridCard(
         onDismissRequest = { menuExpanded = false },
     ) {
         DropdownMenuItem(
-            leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
-            text = { Text("Share Collection") },
-            onClick = {
-                menuExpanded = false
-                onShare()
-            },
-        )
-        DropdownMenuItem(
             leadingIcon = { Icon(Icons.Outlined.Bookmark, contentDescription = null) },
             text = { Text("Remove from Saved") },
             onClick = {
@@ -1371,7 +1324,6 @@ private fun SavedCollectionListCard(
     posterUrls: List<String>,
     grayscaleArtwork: Boolean,
     onOpen: () -> Unit,
-    onShare: () -> Unit,
     onRemoveSaved: () -> Unit,
 ) {
     val ext = LocalMonologColors.current
@@ -1420,14 +1372,6 @@ private fun SavedCollectionListCard(
         onDismissRequest = { menuExpanded = false },
     ) {
         DropdownMenuItem(
-            leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
-            text = { Text("Share Collection") },
-            onClick = {
-                menuExpanded = false
-                onShare()
-            },
-        )
-        DropdownMenuItem(
             leadingIcon = { Icon(Icons.Outlined.Bookmark, contentDescription = null) },
             text = { Text("Remove from Saved") },
             onClick = {
@@ -1445,7 +1389,6 @@ private fun CollectionGridCard(
     posterUrls: List<String>,
     grayscaleArtwork: Boolean,
     onOpen: () -> Unit,
-    onShare: () -> Unit,
     onEdit: () -> Unit,
     onTogglePublic: () -> Unit,
     onDelete: () -> Unit,
@@ -1512,7 +1455,6 @@ private fun CollectionGridCard(
     ) {
         CollectionActionMenuItems(
             playlist = playlist,
-            onShare = onShare,
             onEdit = onEdit,
             onTogglePublic = onTogglePublic,
             onDelete = onDelete,
@@ -1528,7 +1470,6 @@ private fun CollectionListCard(
     posterUrls: List<String>,
     grayscaleArtwork: Boolean,
     onOpen: () -> Unit,
-    onShare: () -> Unit,
     onEdit: () -> Unit,
     onTogglePublic: () -> Unit,
     onDelete: () -> Unit,
@@ -1592,7 +1533,6 @@ private fun CollectionListCard(
     ) {
         CollectionActionMenuItems(
             playlist = playlist,
-            onShare = onShare,
             onEdit = onEdit,
             onTogglePublic = onTogglePublic,
             onDelete = onDelete,

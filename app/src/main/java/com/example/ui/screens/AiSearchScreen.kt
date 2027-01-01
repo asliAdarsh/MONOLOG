@@ -32,7 +32,6 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -84,7 +83,6 @@ import com.example.ui.components.HairlineBadge
 import com.example.ui.components.MediaRowItem
 import com.example.ui.components.MonogramAvatar
 import com.example.ui.components.StatusBadge
-import com.example.ui.components.sharePublicCollection
 import com.example.ui.theme.LocalMonologColors
 import com.example.ui.viewmodel.AiSearchUiState
 
@@ -1040,21 +1038,6 @@ private fun SearchCollectionCard(
                             contentDescription = if (isSaved) "Remove saved collection" else "Save collection",
                             tint = if (isSaved) MaterialTheme.colorScheme.primary else ext.mutedText,
                             modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-                if (collection.isPublic) {
-                    IconButton(
-                        onClick = { sharePublicCollection(context, collection, mediaById) },
-                        modifier = Modifier
-                            .size(36.dp)
-                            .testTag("search_share_collection_${collection.id}"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Share,
-                            contentDescription = "Share collection",
-                            tint = ext.mutedText,
-                            modifier = Modifier.size(19.dp),
                         )
                     }
                 }

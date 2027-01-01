@@ -99,7 +99,6 @@ import com.example.ui.components.PublicProfileSheet
 import com.example.ui.components.TitleDetailSheet
 import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.components.VerifyEmailScreen
-import com.example.ui.components.extractCollectionIdFromDeepLink
 import com.example.ui.screens.AiSearchScreen
 import com.example.ui.screens.DiscussionScreen
 import com.example.ui.screens.ExploreScreen
@@ -115,20 +114,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : ComponentActivity() {
     private val updatePromptSignal = MutableStateFlow(0)
-    private val sharedCollectionId = MutableStateFlow<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         configureAppCheck(this, intent)
         handleUpdateIntent(intent)
-        handleDeepLinkIntent(intent)
         enableEdgeToEdge()
 
         setContent {
             val authUser by Firebase.auth.authStateFlow()
                 .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
             val promptSignal by updatePromptSignal.collectAsStateWithLifecycle()
-            val pendingSharedCollectionId by sharedCollectionId.collectAsStateWithLifecycle()
             var verifiedUid by remember { mutableStateOf<String?>(null) }
             LaunchedEffect(authUser) {
                 if (authUser == null) verifiedUid = null
@@ -179,8 +175,6 @@ class MainActivity : ComponentActivity() {
                         viewModel = viewModel,
                         updatePromptSignal = promptSignal,
                         onUpdatePromptHandled = { updatePromptSignal.value = 0 },
-                        sharedCollectionId = pendingSharedCollectionId,
-                        onSharedCollectionHandled = { sharedCollectionId.value = null },
                     )
                 }
             }
@@ -191,12 +185,6 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleUpdateIntent(intent)
-        handleDeepLinkIntent(intent)
-    }
-
-    private fun handleDeepLinkIntent(intent: Intent?) {
-        val id = extractCollectionIdFromDeepLink(intent?.dataString) ?: return
-        sharedCollectionId.value = id
     }
 
     private fun handleUpdateIntent(intent: Intent?) {
@@ -227,19 +215,11 @@ private fun MonologAppShell(
     viewModel: MonologViewModel,
     updatePromptSignal: Int,
     onUpdatePromptHandled: () -> Unit,
-    sharedCollectionId: String?,
-    onSharedCollectionHandled: () -> Unit,
 ) {
     LaunchedEffect(updatePromptSignal) {
         if (updatePromptSignal > 0) {
             viewModel.showUpdatePrompt()
             onUpdatePromptHandled()
-        }
-    }
-    LaunchedEffect(sharedCollectionId) {
-        if (!sharedCollectionId.isNullOrBlank()) {
-            viewModel.openPublicCollectionById(sharedCollectionId)
-            onSharedCollectionHandled()
         }
     }
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
