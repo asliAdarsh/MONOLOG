@@ -43,11 +43,14 @@ import com.example.data.model.buildForYouRecommendations
 import com.example.data.model.buildUpNextItems
 import com.example.data.model.defaultExploreShowcaseCategories
 import com.example.data.model.filterExploreShowcaseEntries
+import com.example.data.model.forYouExploreShowcaseCategories
 import com.example.data.remote.AiSearchRepository
 import com.example.data.remote.AppUpdateUiState
 import com.example.data.remote.ByokKeyVault
 import com.example.data.remote.ByokLlmClient
+import com.example.data.remote.CatalogPageResult
 import com.example.data.remote.CatalogRepository
+import com.example.data.remote.isNetworkUnavailableError
 import com.example.data.remote.GiphyClient
 import com.example.data.remote.GiphyGif
 import com.example.data.remote.MonologAppUpdateController
@@ -252,8 +255,13 @@ class MonologViewModel(
     private val _exploreNotice = MutableStateFlow<String?>(null)
     val exploreNotice: StateFlow<String?> = _exploreNotice.asStateFlow()
 
+    private val _exploreNetworkError = MutableStateFlow(false)
+    val exploreNetworkError: StateFlow<Boolean> = _exploreNetworkError.asStateFlow()
+
     private val _exploreShowcase = MutableStateFlow(
-        defaultExploreShowcaseCategories().map { ExploreCarouselSection(it, isLoading = true) },
+        (forYouExploreShowcaseCategories() + defaultExploreShowcaseCategories()).map {
+            ExploreCarouselSection(it, isLoading = true)
+        },
     )
     val exploreShowcase: StateFlow<List<ExploreCarouselSection>> = combine(
         _exploreShowcase,
@@ -265,7 +273,9 @@ class MonologViewModel(
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5000L),
-        defaultExploreShowcaseCategories().map { ExploreCarouselSection(it, isLoading = true) },
+        (forYouExploreShowcaseCategories() + defaultExploreShowcaseCategories()).map {
+            ExploreCarouselSection(it, isLoading = true)
+        },
     )
 
     private val _exploreCategoryPage = MutableStateFlow(ExploreCategoryPageState())
@@ -776,56 +786,114 @@ class MonologViewModel(
         refreshExploreFeed(debounce = false)
     }
 
-    fun refreshExploreFeed(debounce: Boolean = false) {
+    fun refreshExploreFeed(debounce: Boolean = false, forceOffline: Boolean = false) {
         exploreJob?.cancel()
         exploreJob = viewModelScope.launch {
             if (debounce) delay(350L)
             _isExploreLoading.value = true
             _explorePage.value = 1
             val prefs = preferences.value
+            val offline = prefs.offlineModeEnabled || forceOffline
             val filter = _exploreFilter.value
-            val result = catalogRepository.loadCatalogPage(
-                filter = filter,
-                page = 1,
-                defaultSort = prefs.defaultSort,
-                offlineMode = prefs.offlineModeEnabled,
-            )
+            val result = runCatching {
+                catalogRepository.loadCatalogPage(
+                    filter = filter,
+                    page = 1,
+                    defaultSort = prefs.defaultSort,
+                    offlineMode = offline,
+                )
+            }.getOrElse { error ->
+                CatalogPageResult(
+                    entries = emptyList(),
+                    warningMessage = "Unable to reach catalog APIs. Try again.",
+                    networkUnavailable = isNetworkUnavailableError(error),
+                )
+            }
             _rawExploreFeed.value = result.entries
-            _exploreNotice.value = result.warningMessage
-            _canLoadMoreExplore.value = !prefs.offlineModeEnabled && result.entries.isNotEmpty()
+            _exploreNetworkError.value = result.networkUnavailable && result.entries.isEmpty()
+            _exploreNotice.value = if (result.networkUnavailable) null else result.warningMessage
+            _canLoadMoreExplore.value = !offline && result.entries.isNotEmpty()
             _isExploreLoading.value = false
         }
     }
 
-    fun refreshExploreShowcase() {
+    private suspend fun loadForYouEntries(
+        category: ExploreShowcaseCategory,
+        prefs: UserPreferences,
+        offline: Boolean,
+    ): Pair<List<MediaEntry>, String?> {
+        val base = runCatching {
+            catalogRepository.loadCatalogPage(
+                filter = category.filter,
+                page = 1,
+                defaultSort = prefs.defaultSort,
+                offlineMode = offline,
+            )
+        }.getOrNull()
+        val source = if (offline) {
+            cachedMedia.value
+        } else {
+            (cachedMedia.value + _rawExploreFeed.value + base?.entries.orEmpty()).distinctBy { it.id }
+        }
+        val libraryIds = mediaStates.value.keys + playlists.value.flatMap { it.mediaIds }
+        val type = category.filter.selectedMediaType
+        val entries = buildForYouRecommendations(
+            candidates = source,
+            libraryIds = libraryIds,
+            states = mediaStates.value,
+            limit = 80,
+        )
+            .filter { type == null || it.mediaType == type }
+            .filterNot { it.id in dismissedTitleIds.value }
+            .take(12)
+        val error = if (entries.isEmpty()) {
+            base?.warningMessage ?: "No titles available in this category right now."
+        } else {
+            null
+        }
+        return entries to error
+    }
+
+    fun refreshExploreShowcase(forceOffline: Boolean = false) {
         exploreShowcaseJob?.cancel()
         exploreShowcaseJob = viewModelScope.launch {
             val prefs = preferences.value
-            val categories = defaultExploreShowcaseCategories()
+            val offline = prefs.offlineModeEnabled || forceOffline
+            val categories = forYouExploreShowcaseCategories() + defaultExploreShowcaseCategories()
             _exploreShowcase.value = categories.map { ExploreCarouselSection(it, isLoading = true) }
             val sections = coroutineScope {
                 categories.map { category ->
                     async {
-                        val result = runCatching {
-                            catalogRepository.loadCatalogPage(
-                                filter = category.filter,
-                                page = 1,
-                                defaultSort = prefs.defaultSort,
-                                offlineMode = prefs.offlineModeEnabled,
+                        if (category.id.startsWith("for_you_")) {
+                            val (entries, errorMessage) = loadForYouEntries(category, prefs, offline)
+                            ExploreCarouselSection(
+                                category = category,
+                                entries = entries,
+                                isLoading = false,
+                                errorMessage = errorMessage,
                             )
-                        }.getOrNull()
-                        val source = if (prefs.offlineModeEnabled) cachedMedia.value else result?.entries.orEmpty()
-                        val entries = filterExploreShowcaseEntries(source, category.filter).take(12)
-                        ExploreCarouselSection(
-                            category = category,
-                            entries = entries,
-                            isLoading = false,
-                            errorMessage = if (entries.isEmpty()) {
-                                result?.warningMessage ?: "No titles available in this category right now."
-                            } else {
-                                null
-                            },
-                        )
+                        } else {
+                            val result = runCatching {
+                                catalogRepository.loadCatalogPage(
+                                    filter = category.filter,
+                                    page = 1,
+                                    defaultSort = prefs.defaultSort,
+                                    offlineMode = offline,
+                                )
+                            }.getOrNull()
+                            val source = if (offline) cachedMedia.value else result?.entries.orEmpty()
+                            val entries = filterExploreShowcaseEntries(source, category.filter).take(12)
+                            ExploreCarouselSection(
+                                category = category,
+                                entries = entries,
+                                isLoading = false,
+                                errorMessage = if (entries.isEmpty()) {
+                                    result?.warningMessage ?: "No titles available in this category right now."
+                                } else {
+                                    null
+                                },
+                            )
+                        }
                     }
                 }.awaitAll()
             }
@@ -833,34 +901,57 @@ class MonologViewModel(
         }
     }
 
-    fun openExploreCategory(category: ExploreShowcaseCategory) {
+    fun openExploreCategory(category: ExploreShowcaseCategory, forceOffline: Boolean = false) {
         exploreCategoryJob?.cancel()
         exploreCategoryPageNumber = 1
         _exploreCategoryPage.value = ExploreCategoryPageState(category = category, isLoading = true)
         exploreCategoryJob = viewModelScope.launch {
             val prefs = preferences.value
+            val offline = prefs.offlineModeEnabled || forceOffline
+            if (category.id.startsWith("for_you_")) {
+                val (entries, errorMessage) = loadForYouEntries(category, prefs, offline)
+                _exploreCategoryPage.value = ExploreCategoryPageState(
+                    category = category,
+                    entries = entries,
+                    isLoading = false,
+                    canLoadMore = false,
+                    errorMessage = errorMessage,
+                    networkError = entries.isEmpty() && !offline && errorMessage?.contains("internet", ignoreCase = true) == true,
+                )
+                return@launch
+            }
             val result = runCatching {
                 catalogRepository.loadCatalogPage(
                     filter = category.filter,
                     page = 1,
                     defaultSort = prefs.defaultSort,
-                    offlineMode = prefs.offlineModeEnabled,
+                    offlineMode = offline,
                 )
             }.getOrNull()
-            val source = if (prefs.offlineModeEnabled) cachedMedia.value else result?.entries.orEmpty()
+            val source = if (offline) cachedMedia.value else result?.entries.orEmpty()
             val entries = filterExploreShowcaseEntries(source, category.filter)
             _exploreCategoryPage.value = ExploreCategoryPageState(
                 category = category,
                 entries = entries,
                 isLoading = false,
-                canLoadMore = !prefs.offlineModeEnabled && result?.entries.orEmpty().isNotEmpty(),
+                canLoadMore = !offline && result?.entries.orEmpty().isNotEmpty(),
                 errorMessage = if (entries.isEmpty()) {
                     result?.warningMessage ?: "No titles found in this category."
                 } else {
                     null
                 },
+                networkError = entries.isEmpty() && result?.networkUnavailable == true,
             )
         }
+    }
+
+    fun switchToOfflineMode() {
+        val next = preferences.value.copy(offlineModeEnabled = true)
+        viewModelScope.launch { syncRepository.savePreferences(next) }
+        _exploreNetworkError.value = false
+        refreshExploreFeed(debounce = false, forceOffline = true)
+        refreshExploreShowcase(forceOffline = true)
+        _exploreCategoryPage.value.category?.let { openExploreCategory(it, forceOffline = true) }
     }
 
     fun loadMoreExploreCategory() {

@@ -18,7 +18,23 @@ data class CatalogPageResult(
     val entries: List<MediaEntry>,
     val tmdbKeyMissing: Boolean = false,
     val warningMessage: String? = null,
+    val networkUnavailable: Boolean = false,
 )
+
+internal fun isNetworkUnavailableError(error: Throwable?): Boolean {
+    var current = error
+    while (current != null) {
+        if (current is java.net.UnknownHostException ||
+            current is java.net.ConnectException ||
+            current is java.net.SocketTimeoutException ||
+            current is java.net.NoRouteToHostException
+        ) {
+            return true
+        }
+        current = current.cause
+    }
+    return false
+}
 
 class CatalogRepository(
     private val dao: MonologDao,
@@ -126,11 +142,14 @@ class CatalogRepository(
                 tvRes?.exceptionOrNull()?.takeIf { it !is TmdbMissingKeyException },
                 animeRes?.exceptionOrNull(),
             )
+            val networkUnavailable = errors.any(::isNetworkUnavailableError)
             val warning = when {
                 tmdbMissing && (wantMovies || wantTv) ->
                     "Add TMDB_API_KEY in AI Studio Secrets for live Movies & TV Shows. Anime via AniList is active."
+                combinedEntries.isEmpty() && networkUnavailable ->
+                    "No internet connection."
                 combinedEntries.isEmpty() && errors.isNotEmpty() ->
-                    errors.first().localizedMessage ?: "Unable to reach catalog APIs."
+                    "Unable to reach catalog APIs. Try again."
                 else -> null
             }
 
@@ -138,6 +157,7 @@ class CatalogRepository(
                 entries = combinedEntries,
                 tmdbKeyMissing = tmdbMissing,
                 warningMessage = warning,
+                networkUnavailable = networkUnavailable && combinedEntries.isEmpty(),
             )
         }
     }
