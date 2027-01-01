@@ -294,6 +294,8 @@ private fun MonologAppShell(
     val exploreShowcase by viewModel.exploreShowcase.collectAsStateWithLifecycle()
     val exploreForYou by viewModel.exploreForYou.collectAsStateWithLifecycle()
     val exploreCategoryPage by viewModel.exploreCategoryPage.collectAsStateWithLifecycle()
+    val swipeSeenIds by viewModel.swipeDiscoverySeenIds.collectAsStateWithLifecycle()
+    val swipeTutorialCompleted by viewModel.swipeTutorialCompleted.collectAsStateWithLifecycle()
     val collectionPickerResults by viewModel.collectionPickerResults.collectAsStateWithLifecycle()
     val aiFilter by viewModel.aiFilter.collectAsStateWithLifecycle()
     val aiQuery by viewModel.aiQuery.collectAsStateWithLifecycle()
@@ -578,6 +580,12 @@ private fun MonologAppShell(
                                 onOpenAddToCollection = { addToCollectionMediaId = it.id },
                                 onIgnoreForNow = viewModel::ignoreTitleForNow,
                                 onRestoreIgnoredTitle = viewModel::restoreIgnoredTitle,
+                                swipeSeenIds = swipeSeenIds,
+                                swipeTutorialCompleted = swipeTutorialCompleted,
+                                onMarkSwipeSeen = viewModel::markSwipeSeen,
+                                onUnmarkSwipeSeen = viewModel::unmarkSwipeSeen,
+                                onResetSwipeDiscovery = viewModel::resetSwipeDiscoveryProgress,
+                                onCompleteSwipeTutorial = viewModel::completeSwipeTutorial,
                                 onCreateCollectionWithMedia = { name, isPublic, mediaId ->
                                     viewModel.createPlaylist(name, mediaId, isPublic, "")
                                 },

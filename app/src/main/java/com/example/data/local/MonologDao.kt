@@ -169,6 +169,18 @@ interface MonologDao {
     @Query("SELECT * FROM dismissed_titles WHERE userId = :userId")
     fun observeDismissedTitles(userId: String): Flow<List<DismissedTitleEntity>>
 
+    @Query("SELECT * FROM swipe_discovery_seen WHERE userId = :userId")
+    fun observeSwipeDiscoverySeen(userId: String): Flow<List<SwipeDiscoverySeenEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSwipeDiscoverySeen(entity: SwipeDiscoverySeenEntity)
+
+    @Query("DELETE FROM swipe_discovery_seen WHERE userId = :userId AND mediaId = :mediaId")
+    suspend fun deleteSwipeDiscoverySeen(userId: String, mediaId: String)
+
+    @Query("DELETE FROM swipe_discovery_seen WHERE userId = :userId")
+    suspend fun clearSwipeDiscoverySeen(userId: String)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertDismissedTitle(entity: DismissedTitleEntity)
 
