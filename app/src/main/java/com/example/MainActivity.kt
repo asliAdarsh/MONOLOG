@@ -576,6 +576,8 @@ private fun MonologAppShell(
                                 },
                                 onOpenDetail = { viewModel.openMediaDetail(it) },
                                 onOpenAddToCollection = { addToCollectionMediaId = it.id },
+                                onIgnoreForNow = viewModel::ignoreTitleForNow,
+                                onRestoreIgnoredTitle = viewModel::restoreIgnoredTitle,
                                 onCreateCollectionWithMedia = { name, isPublic, mediaId ->
                                     viewModel.createPlaylist(name, mediaId, isPublic, "")
                                 },

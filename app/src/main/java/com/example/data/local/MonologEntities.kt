@@ -114,6 +114,13 @@ data class PendingSyncEntity(
     val createdAtEpochMs: Long,
 )
 
+@Entity(tableName = "dismissed_titles", primaryKeys = ["userId", "mediaId"])
+data class DismissedTitleEntity(
+    val userId: String,
+    val mediaId: String,
+    val dismissedAtEpochMs: Long,
+)
+
 @Entity(tableName = "episode_progress", primaryKeys = ["userId", "mediaId", "seasonNumber", "episodeNumber"])
 data class EpisodeProgressEntity(
     val userId: String,

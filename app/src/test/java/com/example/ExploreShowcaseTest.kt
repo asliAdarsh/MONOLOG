@@ -67,24 +67,22 @@ class ExploreShowcaseTest {
     }
 
     @Test
-    fun `for you ranks matching genres and excludes finished plan and ignored titles`() {
+    fun `for you ranks matching genres and excludes finished and plan to watch titles`() {
         val candidates = listOf(
             entry("seed", MediaType.MOVIE, listOf("Sci-Fi")),
             entry("match", MediaType.MOVIE, listOf("Sci-Fi"), rating = 8.1, popularity = 4.0),
             entry("finished", MediaType.MOVIE, listOf("Sci-Fi"), rating = 9.0, popularity = 99.0),
             entry("plan", MediaType.MOVIE, listOf("Sci-Fi"), rating = 9.0, popularity = 98.0),
-            entry("ignored", MediaType.MOVIE, listOf("Sci-Fi"), rating = 9.0, popularity = 97.0),
             entry("other", MediaType.ANIME, listOf("Fantasy"), rating = 9.2, popularity = 90.0),
         )
         val states = mapOf(
             "seed" to UserMediaState("seed", statusTag = StatusTag.WATCHING),
             "finished" to UserMediaState("finished", statusTag = StatusTag.FINISHED),
             "plan" to UserMediaState("plan", statusTag = StatusTag.PLAN_TO_WATCH),
-            "ignored" to UserMediaState("ignored", statusTag = StatusTag.IGNORED),
         )
         val result = buildForYouRecommendations(candidates, setOf("seed"), states)
         assertEquals("match", result.first().id)
-        assertTrue(result.none { it.id in setOf("finished", "plan", "ignored", "seed") })
+        assertTrue(result.none { it.id in setOf("finished", "plan", "seed") })
     }
 
     @Test

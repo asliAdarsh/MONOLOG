@@ -380,7 +380,7 @@ fun buildUpNextItems(
 ): List<UpNextItem> {
     return catalog.asSequence()
         .filter { it.mediaType == MediaType.TV_SHOW && it.seasons.isNotEmpty() }
-        .filter { states[it.id]?.statusTag !in setOf(StatusTag.FINISHED, StatusTag.IGNORED) }
+        .filter { states[it.id]?.statusTag != StatusTag.FINISHED }
         .mapNotNull { show ->
             val watched = episodeProgress[show.id].orEmpty()
             if (watched.isEmpty()) return@mapNotNull null
@@ -406,7 +406,7 @@ fun buildForYouRecommendations(
     states: Map<String, UserMediaState>,
     limit: Int = 12,
 ): List<MediaEntry> {
-    val excludedStatuses = setOf(StatusTag.FINISHED, StatusTag.PLAN_TO_WATCH, StatusTag.IGNORED)
+    val excludedStatuses = setOf(StatusTag.FINISHED, StatusTag.PLAN_TO_WATCH)
     val available = candidates
         .distinctBy { it.id }
         .filter { entry ->

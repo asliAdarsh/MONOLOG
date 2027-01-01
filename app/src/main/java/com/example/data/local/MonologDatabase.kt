@@ -19,11 +19,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PendingSyncEntity::class,
         CachedMediaEntity::class,
         CachedArtistEntity::class,
+        DismissedTitleEntity::class,
         EpisodeProgressEntity::class,
         CachedCommunityPostEntity::class,
         CachedPublicCollectionEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = false,
 )
 abstract class MonologDatabase : RoomDatabase() {
@@ -171,6 +172,12 @@ abstract class MonologDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                monologMigration9To10Statements().forEach(db::execSQL)
+            }
+        }
+
         fun getInstance(context: Context): MonologDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -178,7 +185,7 @@ abstract class MonologDatabase : RoomDatabase() {
                     MonologDatabase::class.java,
                     "monolog_cache.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                     .build()
                     .also { instance = it }
             }
@@ -218,6 +225,18 @@ internal fun monologMigration7To8Statements(): List<String> = listOf(
         `watched` INTEGER NOT NULL,
         `updatedAtEpochMs` INTEGER NOT NULL,
         PRIMARY KEY(`userId`, `mediaId`, `seasonNumber`, `episodeNumber`)
+    )
+    """.trimIndent(),
+)
+
+internal fun monologMigration9To10Statements(): List<String> = listOf(
+    "DELETE FROM `media_states` WHERE `statusTag` IN ('Ignored', 'IGNORED')",
+    """
+    CREATE TABLE IF NOT EXISTS `dismissed_titles` (
+        `userId` TEXT NOT NULL,
+        `mediaId` TEXT NOT NULL,
+        `dismissedAtEpochMs` INTEGER NOT NULL,
+        PRIMARY KEY(`userId`, `mediaId`)
     )
     """.trimIndent(),
 )

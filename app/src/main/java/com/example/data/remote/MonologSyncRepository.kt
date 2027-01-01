@@ -10,6 +10,7 @@ import com.example.data.local.toCachedCollectionEntity
 import com.example.data.local.toCachedPostEntity
 import com.example.data.local.toDomain
 import com.example.data.local.MonologDao
+import com.example.data.local.DismissedTitleEntity
 import com.example.data.local.EpisodeProgressEntity
 import com.example.data.local.MonologDatabase
 import com.example.data.local.PendingSyncEntity
@@ -135,6 +136,23 @@ class MonologSyncRepository(
             )
         }
         if (rows.isNotEmpty()) dao.upsertEpisodeProgressList(rows)
+    }
+
+    fun observeDismissedTitles(): Flow<Set<String>> =
+        dao.observeDismissedTitles(currentUserId).map { rows -> rows.map { it.mediaId }.toSet() }
+
+    suspend fun dismissTitleForNow(mediaId: String) {
+        dao.upsertDismissedTitle(
+            DismissedTitleEntity(
+                userId = currentUserId,
+                mediaId = mediaId,
+                dismissedAtEpochMs = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    suspend fun restoreDismissedTitle(mediaId: String) {
+        dao.deleteDismissedTitle(currentUserId, mediaId)
     }
 
     fun observeMediaStates(): Flow<List<UserMediaState>> =
@@ -334,12 +352,22 @@ class MonologSyncRepository(
 
     suspend fun applyRemoteMediaStates(remote: List<FirestoreMediaState>) {
         if (remote.isEmpty()) return
+        val legacyIgnoredIds = remote.filter {
+            it.statusTag.equals("Ignored", ignoreCase = true) || it.statusTag.equals("IGNORED", ignoreCase = true)
+        }.map { it.mediaId }.filter { it.isNotBlank() }.toSet()
+        legacyIgnoredIds.forEach { mediaId ->
+            runCatching {
+                db.collection("users").document(currentUserId)
+                    .collection("mediaStates").document(mediaId).delete().await()
+            }
+        }
+        val usableRemote = remote.filterNot { it.mediaId in legacyIgnoredIds }
         val localPending = dao.getPendingSyncOnce(currentUserId)
             .filter { it.entityType == "mediaState" }
             .map { it.entityId }
             .toSet()
 
-        val entities = remote.filter { it.mediaId.isNotBlank() && it.mediaId !in localPending }
+        val entities = usableRemote.filter { it.mediaId.isNotBlank() && it.mediaId !in localPending }
             .map { r ->
                 MediaStateEntity(
                     mediaId = r.mediaId,

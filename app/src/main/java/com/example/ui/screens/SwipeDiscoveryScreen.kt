@@ -66,6 +66,8 @@ fun SwipeDiscoveryScreen(
     onResetFilters: () -> Unit,
     onStatusChange: (String, StatusTag?) -> Unit,
     onTogglePlaylist: (PlaylistCollection, String) -> Unit,
+    onIgnoreForNow: (String) -> Unit,
+    onRestoreIgnoredTitle: (String) -> Unit,
     onCreateCollection: (String, Boolean, String) -> Unit,
     onOpenDetail: (String) -> Unit,
     onBack: () -> Unit,
@@ -97,6 +99,15 @@ fun SwipeDiscoveryScreen(
             if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
                 undo()
             }
+        }
+    }
+
+    fun applyIgnore() {
+        val entry = currentEntry ?: return
+        onIgnoreForNow(entry.id)
+        dragOffset = Offset.Zero
+        showUndo(message = "Ignored for now · ${entry.title}") {
+            onRestoreIgnoredTitle(entry.id)
         }
     }
 
@@ -191,7 +202,7 @@ fun SwipeDiscoveryScreen(
                                         val threshold = 84.dp.toPx()
                                         when {
                                             dx > threshold -> applyStatus(StatusTag.FINISHED, "Finished")
-                                            dx < -threshold -> applyStatus(StatusTag.IGNORED, "Ignored")
+                                            dx < -threshold -> applyIgnore()
                                             dy < -threshold -> applyStatus(StatusTag.PLAN_TO_WATCH, "Want to Watch")
                                             dy > threshold -> {
                                                 if (!reduceMotion) dragOffset = Offset.Zero
