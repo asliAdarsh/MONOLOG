@@ -40,7 +40,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.WifiOff
@@ -107,7 +106,6 @@ import com.example.ui.components.headerSwipe
 import com.example.ui.components.MediaGridCard
 import com.example.ui.components.MediaRowItem
 import com.example.ui.components.MonogramAvatar
-import com.example.ui.components.sharePublicCollection
 import com.example.ui.theme.LocalMonologColors
 import com.example.ui.theme.LocalReduceMotion
 import java.util.Locale
@@ -1325,19 +1323,6 @@ private fun PublicCollectionsFeed(
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
-                        }
-                        IconButton(
-                            onClick = { sharePublicCollection(context, pl, mediaById) },
-                            modifier = Modifier
-                                .size(36.dp)
-                                .testTag("share_collection_${pl.id}"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Share,
-                                contentDescription = "Share collection",
-                                tint = ext.mutedText,
-                                modifier = Modifier.size(19.dp),
-                            )
                         }
                     }
                 }

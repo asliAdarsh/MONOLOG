@@ -22,7 +22,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -264,19 +263,6 @@ fun PublicProfileSheet(
                                                 )
                                             }
                                         }
-                                        IconButton(
-                                            onClick = { sharePublicCollection(context, pl, mediaById) },
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .testTag("profile_share_collection_${pl.id}"),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Share,
-                                                contentDescription = "Share collection",
-                                                tint = ext.mutedText,
-                                                modifier = Modifier.size(19.dp),
-                                            )
-                                        }
                                     }
                                 }
                             }
@@ -490,12 +476,6 @@ fun PublicCollectionDetailSheet(
                             tint = if (isSaved) MaterialTheme.colorScheme.primary else ext.mutedText,
                         )
                     }
-                }
-                IconButton(
-                    onClick = { sharePublicCollection(context, collection, mediaById) },
-                    modifier = Modifier.testTag("detail_share_collection"),
-                ) {
-                    Icon(Icons.Outlined.Share, contentDescription = "Share collection", tint = ext.mutedText)
                 }
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Outlined.Close, contentDescription = "Close collection")
