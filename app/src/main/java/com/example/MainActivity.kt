@@ -415,6 +415,7 @@ private fun MonologAppShell(
 
     MonologTheme(
         themeMode = prefs.themeMode,
+        accentColor = prefs.accentColor,
         fontScale = prefs.fontScale,
         reduceMotion = prefs.reduceMotion,
     ) {

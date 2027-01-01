@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.model.AccentColor
 import com.example.data.model.ByokProvider
 import com.example.data.model.MonologThemeMode
 import com.example.data.model.OpenCodePlan
@@ -38,6 +39,7 @@ class PreferencesStore(context: Context) {
             bannerDataOrUrl = prefs[stringPreferencesKey("${p}banner_data_url")] ?: "",
             profileFrameStyle = ProfileFrameStyle.fromName(prefs[stringPreferencesKey("${p}profile_frame_style")]),
             themeMode = MonologThemeMode.fromName(prefs[stringPreferencesKey("${p}theme")]),
+            accentColor = AccentColor.fromName(prefs[stringPreferencesKey("${p}accent_color")]),
             viewMode = ViewMode.fromName(prefs[stringPreferencesKey("${p}view_mode")]),
             grayscaleArtwork = prefs[booleanPreferencesKey("${p}grayscale_artwork")] ?: false,
             compactDensity = prefs[booleanPreferencesKey("${p}compact_density")] ?: false,
@@ -67,6 +69,7 @@ class PreferencesStore(context: Context) {
             prefs[stringPreferencesKey("${p}banner_data_url")] = prefsModel.bannerDataOrUrl
             prefs[stringPreferencesKey("${p}profile_frame_style")] = prefsModel.profileFrameStyle.name
             prefs[stringPreferencesKey("${p}theme")] = prefsModel.themeMode.name
+            prefs[stringPreferencesKey("${p}accent_color")] = prefsModel.accentColor.name
             prefs[stringPreferencesKey("${p}view_mode")] = prefsModel.viewMode.name
             prefs[booleanPreferencesKey("${p}grayscale_artwork")] = prefsModel.grayscaleArtwork
             prefs[booleanPreferencesKey("${p}compact_density")] = prefsModel.compactDensity

@@ -195,6 +195,7 @@ data class UserPreferences(
     val bannerDataOrUrl: String = "",
     val profileFrameStyle: ProfileFrameStyle = ProfileFrameStyle.MINIMAL,
     val themeMode: MonologThemeMode = MonologThemeMode.DARK,
+    val accentColor: AccentColor = AccentColor.MONOCHROME,
     val viewMode: ViewMode = ViewMode.GRID,
     val grayscaleArtwork: Boolean = false,
     val compactDensity: Boolean = false,

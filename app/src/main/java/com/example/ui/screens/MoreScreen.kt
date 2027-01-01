@@ -114,11 +114,11 @@ private enum class PendingDocumentReadKind { JSON_BACKUP, ADDON_IMPORT }
 
 private enum class MorePage(val label: String) {
     PROFILE("Profile"),
-    ACCOUNT("Account"),
     APPEARANCE("Appearance"),
-    AI("AI & Providers"),
-    IMPORT_EXPORT("Import / Export"),
-    ABOUT("About"),
+    AI("AI Search Settings"),
+    IMPORT_EXPORT("Import & Export"),
+    ABOUT("About MONOLOG"),
+    ACCOUNT("Account"),
 }
 
 private enum class MoreCategorySheet {
@@ -266,7 +266,6 @@ fun MoreScreen(
     androidx.compose.runtime.LaunchedEffect(openByokSignal) {
         if (openByokSignal > 0) {
             activePage = MorePage.AI
-            activeSheet = MoreCategorySheet.BYOK
         }
     }
     BackHandler(enabled = activePage != null) { activePage = null }
@@ -377,24 +376,16 @@ fun MoreScreen(
                     )
                     HorizontalDivider(color = ext.hairlineBorder)
                     SettingsNavigationRow(
-                        icon = Icons.Outlined.Lock,
-                        title = "Account",
-                        subtitle = "App updates, password, sync, and sign out",
-                        onClick = { activePage = MorePage.ACCOUNT },
-                        testTag = "more_page_account",
-                    )
-                    HorizontalDivider(color = ext.hairlineBorder)
-                    SettingsNavigationRow(
                         icon = Icons.Outlined.Tune,
                         title = "Appearance",
-                        subtitle = "Theme, layout, accessibility, and privacy",
+                        subtitle = "Accent color, theme mode, artwork, layout, and accessibility",
                         onClick = { activePage = MorePage.APPEARANCE },
                         testTag = "more_page_appearance",
                     )
                     HorizontalDivider(color = ext.hairlineBorder)
                     SettingsNavigationRow(
                         icon = Icons.Outlined.Key,
-                        title = "AI & Providers",
+                        title = "AI Search Settings",
                         subtitle = activeAiProviderLabel,
                         onClick = { activePage = MorePage.AI },
                         testTag = "more_page_ai",
@@ -402,18 +393,26 @@ fun MoreScreen(
                     HorizontalDivider(color = ext.hairlineBorder)
                     SettingsNavigationRow(
                         icon = Icons.Outlined.Backup,
-                        title = "Import / Export",
-                        subtitle = "Backups, snapshots, MAL, Letterboxd, IMDb, AniList",
+                        title = "Import & Export",
+                        subtitle = "Cloud sync, snapshots, MAL, Letterboxd, IMDb, AniList",
                         onClick = { activePage = MorePage.IMPORT_EXPORT },
                         testTag = "more_page_import_export",
                     )
                     HorizontalDivider(color = ext.hairlineBorder)
                     SettingsNavigationRow(
                         icon = Icons.Outlined.Info,
-                        title = "About",
-                        subtitle = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                        title = "About MONOLOG",
+                        subtitle = "FAQ, guides, and updates",
                         onClick = { activePage = MorePage.ABOUT },
                         testTag = "more_page_about",
+                    )
+                    HorizontalDivider(color = ext.hairlineBorder)
+                    SettingsNavigationRow(
+                        icon = Icons.Outlined.Lock,
+                        title = "Account",
+                        subtitle = "Change password, clear cache, and sign out",
+                        onClick = { activePage = MorePage.ACCOUNT },
+                        testTag = "more_page_account",
                     )
                 }
             }
@@ -767,203 +766,100 @@ fun MoreScreen(
                         }
 
                         HorizontalDivider(color = ext.hairlineBorder)
-                        SettingsNavigationRow(
-                            icon = Icons.Outlined.BarChart,
-                            title = "Insights & Top Picks",
-                            subtitle = "Status breakdown, reviews ($reviewsCount), and highest rated",
-                            onClick = { activeSheet = MoreCategorySheet.INSIGHTS },
-                            testTag = "open_insights_button",
+                        Text("LIBRARY INSIGHTS", style = MaterialTheme.typography.labelMedium, color = ext.mutedText)
+                        LibraryInsightsContent(
+                            prefs = prefs,
+                            statusCounts = statusCounts,
+                            reviewsCount = reviewsCount,
+                            discussionsCount = discussions.size,
+                            commentsCount = comments.size,
+                            topRatedPicks = topRatedPicks,
+                            onOpenMediaDetail = onOpenMediaDetail,
                         )
                     }
                 }
-            }
-        }
-        }
-
-        if (activePage == MorePage.AI) {
-        // 2. AI Search (BYOK Provider & Search Preferences)
-        item {
-            MoreSectionCard(title = "AI SEARCH") {
-                val usingByok = prefs.byokProvider in configuredByokProviders
-                SettingsNavigationRow(
-                    icon = Icons.Outlined.Key,
-                    title = "AI Provider & API Key (BYOK)",
-                    subtitle = "$activeAiProviderLabel · Encrypted on-device",
-                    trailingBadge = if (usingByok) "BYOK" else "CONFIGURE",
-                    onClick = { activeSheet = MoreCategorySheet.BYOK },
-                    testTag = "open_byok_sheet",
-                )
-                HorizontalDivider(color = ext.hairlineBorder)
-                SettingsNavigationRow(
-                    icon = Icons.Outlined.AutoAwesome,
-                    title = "Match Threshold & Queue Preferences",
-                    subtitle = "${prefs.aiMatchThreshold}% minimum match · ${
-                        if (prefs.aiIncludePlanToWatch) "Includes queue" else "Watched only"
-                    }",
-                    onClick = { activeSheet = MoreCategorySheet.AI },
-                    testTag = "open_ai_sheet",
-                )
             }
         }
         }
 
         if (activePage == MorePage.APPEARANCE) {
-        // 3. Settings (Appearance, Display & Layout, Accessibility & Privacy)
-        item {
-            MoreSectionCard(title = "SETTINGS") {
-                Text("APPEARANCE & THEME", style = MaterialTheme.typography.labelSmall, color = ext.mutedText)
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(MonologThemeMode.entries, key = { it.name }) { mode ->
-                        ThemeSwatchCard(
-                            mode = mode,
-                            selected = prefs.themeMode == mode,
-                            onClick = { onUpdatePreferences { it.copy(themeMode = mode) } },
-                            modifier = Modifier.testTag("theme_${mode.name.lowercase()}"),
-                        )
-                    }
+            item {
+                MoreSectionCard(title = "APPEARANCE") {
+                    AppearanceSettingsContent(
+                        prefs = prefs,
+                        onUpdatePreferences = onUpdatePreferences,
+                    )
                 }
-                HorizontalDivider(color = ext.hairlineBorder)
-                SettingsSwitchItem(
-                    title = "Grayscale Artwork",
-                    subtitle = "Desaturate all posters into editorial monochrome.",
-                    checked = prefs.grayscaleArtwork,
-                    onCheckedChange = { c -> onUpdatePreferences { it.copy(grayscaleArtwork = c) } },
-                    testTag = "toggle_grayscale",
-                )
-                HorizontalDivider(color = ext.hairlineBorder)
-                SettingsNavigationRow(
-                    icon = Icons.Outlined.GridView,
-                    title = "Display & Layout",
-                    subtitle = buildString {
-                        append("${prefs.viewMode.label} view · ${prefs.defaultSort.label}")
-                        if (prefs.compactDensity) append(" · Compact")
-                    },
-                    onClick = { activeSheet = MoreCategorySheet.DISPLAY },
-                    testTag = "open_display_sheet",
-                )
-                HorizontalDivider(color = ext.hairlineBorder)
-                SettingsNavigationRow(
-                    icon = Icons.Outlined.Tune,
-                    title = "Accessibility & Privacy",
-                    subtitle = "${String.format(Locale.US, "%.2f", prefs.fontScale)}x font · ${
-                        if (prefs.blurSpoilers) "Spoilers blurred" else "Spoilers visible"
-                    }",
-                    onClick = { activeSheet = MoreCategorySheet.ACCESSIBILITY },
-                    testTag = "open_accessibility_sheet",
-                )
             }
         }
+
+        if (activePage == MorePage.AI) {
+            item {
+                MoreSectionCard(title = "AI SEARCH SETTINGS") {
+                    ByokConfigSheet(
+                        prefs = prefs,
+                        configuredProviders = configuredByokProviders,
+                        availableModels = availableByokModels,
+                        isFetchingModels = isFetchingByokModels,
+                        modelsStatus = byokModelsStatus,
+                        testStatus = byokTestStatus,
+                        isTesting = isTestingByok,
+                        onFetchModels = onFetchByokModels,
+                        onClearModelsState = onClearByokModelsState,
+                        onSaveConfig = onSaveByokConfig,
+                        onDeleteKey = onDeleteByokKey,
+                        onTestConnection = onTestByokConnection,
+                        onClearTestStatus = onClearByokTestStatus,
+                        onDismiss = {},
+                        embedded = true,
+                    )
+                    HorizontalDivider(color = ext.hairlineBorder)
+                    AiMatchPreferencesContent(
+                        prefs = prefs,
+                        onUpdatePreferences = onUpdatePreferences,
+                    )
+                }
+            }
         }
 
         if (activePage == MorePage.IMPORT_EXPORT) {
-        // 4. Data, Sync & Import Hub
-        item {
-            MoreSectionCard(title = "DATA, SYNC & IMPORT") {
-                SettingsNavigationRow(
-                    icon = if (prefs.offlineModeEnabled) Icons.Outlined.CloudOff else Icons.Outlined.CloudDone,
-                    title = "Cloud Sync & Offline Mode",
-                    subtitle = if (prefs.offlineModeEnabled) {
-                        "Offline local mode · $pendingSyncCount pending"
-                    } else {
-                        "Firestore cloud sync · $pendingSyncCount pending"
-                    },
-                    trailingBadge = if (isSyncing) "SYNCING" else if (prefs.offlineModeEnabled) "OFFLINE" else "ONLINE",
-                    onClick = { activeSheet = MoreCategorySheet.SYNC },
-                    testTag = "open_sync_sheet",
-                )
-                HorizontalDivider(color = ext.hairlineBorder)
-                SettingsNavigationRow(
-                    icon = Icons.Outlined.Backup,
-                    title = "Backups & Snapshots",
-                    subtitle = "${snapshots.size} saved snapshots · JSON & CSV export/import",
-                    onClick = { activeSheet = MoreCategorySheet.BACKUPS },
-                    testTag = "open_backups_sheet",
-                )
-                HorizontalDivider(color = ext.hairlineBorder)
-                SettingsNavigationRow(
-                    icon = Icons.Outlined.SwapHoriz,
-                    title = "Import & Export Services",
-                    subtitle = "MyAnimeList, Letterboxd, IMDb, AniList",
-                    onClick = { activeSheet = MoreCategorySheet.ADDONS },
-                    testTag = "open_addons_sheet",
-                )
-                HorizontalDivider(color = ext.hairlineBorder)
-                SettingsNavigationRow(
-                    icon = Icons.Outlined.SwapHoriz,
-                    title = "Import & Export Guides",
-                    subtitle = "Step-by-step instructions for Letterboxd, MAL, IMDb, and AniList",
-                    onClick = { showImportGuides = true },
-                    testTag = "open_import_guides",
-                )
-            }
-        }
-        }
-
-        if (activePage == MorePage.ACCOUNT) {
-        // 5. Account, Updates & Cache
-        item {
-            MoreSectionCard(title = "ACCOUNT") {
-                val downloadState = appUpdateState.downloadState
-                val updateSubtitle = when {
-                    appUpdateState.isChecking -> "Checking for updates..."
-                    downloadState is UpdateDownloadState.Downloading ->
-                        "Downloading update · ${downloadState.progress}%"
-                    downloadState is UpdateDownloadState.ReadyToInstall -> "Update ready to install · Tap to review"
-                    downloadState is UpdateDownloadState.Error -> "Update check failed · Tap to retry"
-                    appUpdateState.updateAvailable -> "Version ${appUpdateState.latestVersionName.ifBlank { BuildConfig.VERSION_NAME }} ready · Tap to download"
-                    appUpdateState.hasChecked -> "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Up to date"
-                    else -> "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Check for updates"
-                }
-                val updateBadge = when {
-                    downloadState is UpdateDownloadState.ReadyToInstall -> "INSTALL"
-                    downloadState is UpdateDownloadState.Downloading -> "${downloadState.progress}%"
-                    appUpdateState.updateAvailable -> "UPDATE"
-                    else -> "v${BuildConfig.VERSION_NAME}"
-                }
-                SettingsNavigationRow(
-                    icon = Icons.Outlined.SystemUpdate,
-                    title = "App Updates",
-                    subtitle = updateSubtitle,
-                    trailingBadge = updateBadge,
-                    onClick = { activeSheet = MoreCategorySheet.UPDATES },
-                    testTag = "open_updates_sheet",
-                )
-                HorizontalDivider(color = ext.hairlineBorder)
-
-                SettingsNavigationRow(
-                     icon = Icons.Outlined.Lock,
-                     title = "Change Password",
-                     subtitle = "Update the password for your email sign-in",
-                     onClick = { showChangePasswordDialog = true },
-                     testTag = "open_change_password_button",
-                 )
-                 HorizontalDivider(color = ext.hairlineBorder)
-
-                 OutlinedButton(
-                     onClick = { showClearCacheConfirm = true },
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("clear_cache_button"),
-                ) {
-                    Text("Clear Local Catalog Cache")
-                }
-
-                Button(
-                    onClick = onSignOut,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ext.elevatedSurface,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("sign_out_button"),
-                ) {
-                    Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Sign Out")
+            item {
+                MoreSectionCard(title = "CLOUD SYNC") {
+                    CloudSyncContent(
+                        prefs = prefs,
+                        pendingSyncCount = pendingSyncCount,
+                        isSyncing = isSyncing,
+                        onUpdatePreferences = onUpdatePreferences,
+                        onManualSync = onManualSync,
+                    )
                 }
             }
-        }
+            item {
+                MoreSectionCard(title = "BACKUPS & SNAPSHOTS") {
+                    BackupsInlineContent(
+                        snapshots = snapshots,
+                        onCreateSnapshot = { showSnapshotDialog = true },
+                        onExportJson = {
+                            val json = onBuildFullJson()
+                            activeExportPreview = Triple("MONOLOG Full JSON Backup", "monolog_backup.json", json)
+                        },
+                        onExportCsv = {
+                            val csv = onBuildFullCsv()
+                            activeExportPreview = Triple("MONOLOG Library CSV", "monolog_library.csv", csv)
+                        },
+                        onImportJson = { showJsonImportDialog = true },
+                        onRestoreSnapshot = onRestoreSnapshot,
+                        onDeleteSnapshot = onDeleteSnapshot,
+                    )
+                }
+            }
+            item {
+                MoreSectionCard(title = "IMPORT & EXPORT SERVICES") {
+                    ImportServicesInlineContent(
+                        onSelectAddon = { platform -> activeAddon = platform },
+                    )
+                }
+            }
         }
 
         if (activePage == MorePage.ABOUT) {
@@ -978,20 +874,66 @@ fun MoreScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = ext.mutedText,
                     )
-                    HorizontalDivider(color = ext.hairlineBorder)
-                    SettingsNavigationRow(
-                        icon = Icons.Outlined.SystemUpdate,
-                        title = "App Updates",
-                        subtitle = "Check for the latest MONOLOG release",
-                        onClick = { activeSheet = MoreCategorySheet.UPDATES },
-                        testTag = "about_updates_button",
-                    )
-                    HorizontalDivider(color = ext.hairlineBorder)
                     Text(
                         "Catalog metadata is provided by TMDB, AniList, Jikan, and OMDb. Community media is stored through Cloudinary and GIPHY.",
                         style = MaterialTheme.typography.bodySmall,
                         color = ext.mutedText,
                     )
+                }
+            }
+            item {
+                MoreSectionCard(title = "FAQ") {
+                    FaqInlineContent()
+                }
+            }
+            item {
+                MoreSectionCard(title = "GUIDES") {
+                    ImportGuidesInlineContent()
+                }
+            }
+            item {
+                MoreSectionCard(title = "UPDATES") {
+                    AppUpdatesInlineContent(
+                        updateState = appUpdateState,
+                        onCheckForUpdates = onCheckForUpdates,
+                        onStartDownload = onStartDownload,
+                        onInstallUpdate = onInstallUpdate,
+                    )
+                }
+            }
+        }
+
+        if (activePage == MorePage.ACCOUNT) {
+            item {
+                MoreSectionCard(title = "ACCOUNT") {
+                    SettingsNavigationRow(
+                        icon = Icons.Outlined.Lock,
+                        title = "Change Password",
+                        subtitle = "Update the password for your email sign-in",
+                        onClick = { showChangePasswordDialog = true },
+                        testTag = "open_change_password_button",
+                    )
+                    HorizontalDivider(color = ext.hairlineBorder)
+                    OutlinedButton(
+                        onClick = { showClearCacheConfirm = true },
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("clear_cache_button"),
+                    ) {
+                        Text("Clear Local Catalog Cache")
+                    }
+                    Button(
+                        onClick = onSignOut,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ext.elevatedSurface,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("sign_out_button"),
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Sign Out")
+                    }
                 }
             }
         }
