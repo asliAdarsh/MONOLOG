@@ -166,6 +166,15 @@ interface MonologDao {
     @Query("DELETE FROM cached_artists")
     suspend fun clearCachedArtists()
 
+    @Query("SELECT * FROM dismissed_titles WHERE userId = :userId")
+    fun observeDismissedTitles(userId: String): Flow<List<DismissedTitleEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertDismissedTitle(entity: DismissedTitleEntity)
+
+    @Query("DELETE FROM dismissed_titles WHERE userId = :userId AND mediaId = :mediaId")
+    suspend fun deleteDismissedTitle(userId: String, mediaId: String)
+
     @Query("SELECT * FROM episode_progress WHERE userId = :userId")
     fun observeEpisodeProgress(userId: String): Flow<List<EpisodeProgressEntity>>
 

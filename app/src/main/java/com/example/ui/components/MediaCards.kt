@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PlaylistAdd
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -98,6 +99,7 @@ fun MediaGridCard(
     modifier: Modifier = Modifier,
     onLongPressOverride: (() -> Unit)? = null,
     onOpenAddToCollection: ((MediaEntry) -> Unit)? = null,
+    onIgnoreForNow: ((String) -> Unit)? = null,
 ) {
     val ext = LocalMonologColors.current
     val context = LocalContext.current
@@ -155,6 +157,7 @@ fun MediaGridCard(
                             onWatchTrailer = { openYouTubeTrailer(context, entry.trailerUrl) },
                             onStatusChange = onStatusChange,
                             onOpenAddToCollection = onOpenAddToCollection?.let { callback -> { callback(entry) } },
+                            onIgnoreForNow = onIgnoreForNow?.let { callback -> { callback(entry.id) } },
                         )
                     }
                 }
@@ -256,6 +259,7 @@ fun MediaRowItem(
     trailingContent: (@Composable () -> Unit)? = null,
     onLongPressOverride: (() -> Unit)? = null,
     onOpenAddToCollection: ((MediaEntry) -> Unit)? = null,
+    onIgnoreForNow: ((String) -> Unit)? = null,
 ) {
     val ext = LocalMonologColors.current
     val context = LocalContext.current
@@ -347,6 +351,7 @@ fun MediaRowItem(
                         onWatchTrailer = { openYouTubeTrailer(context, entry.trailerUrl) },
                         onStatusChange = onStatusChange,
                         onOpenAddToCollection = onOpenAddToCollection?.let { callback -> { callback(entry) } },
+                        onIgnoreForNow = onIgnoreForNow?.let { callback -> { callback(entry.id) } },
                     )
                 }
             }
@@ -364,6 +369,7 @@ private fun QuickActionDropdown(
     onWatchTrailer: () -> Unit,
     onStatusChange: (StatusTag?) -> Unit,
     onOpenAddToCollection: (() -> Unit)?,
+    onIgnoreForNow: (() -> Unit)? = null,
 ) {
     DropdownMenu(
         expanded = expanded,
@@ -406,6 +412,21 @@ private fun QuickActionDropdown(
                 onClick = {
                     onStatusChange(null)
                     onDismiss()
+                },
+            )
+        }
+        if (onIgnoreForNow != null) {
+            HorizontalDivider()
+            DropdownMenuItem(
+                leadingIcon = {
+                    Icon(Icons.Outlined.VisibilityOff, contentDescription = null)
+                },
+                text = {
+                    Text("Ignore for now")
+                },
+                onClick = {
+                    onDismiss()
+                    onIgnoreForNow()
                 },
             )
         }

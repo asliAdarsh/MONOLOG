@@ -3,6 +3,7 @@ package com.example
 import android.database.sqlite.SQLiteDatabase
 import com.example.data.local.monologMigration7To8Statements
 import com.example.data.local.monologMigration8To9Statements
+import com.example.data.local.monologMigration9To10Statements
 import com.example.data.model.MediaEntry
 import com.example.data.model.MediaType
 import com.example.data.model.StatusTag
@@ -92,6 +93,32 @@ class TvProgressTest {
             }
             db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='cached_public_collections'", null).use { c ->
                 assertTrue(c.moveToFirst())
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `migration 9 to 10 removes ignored statuses and creates dismissed titles`() {
+        val db = SQLiteDatabase.create(null)
+        try {
+            db.execSQL("CREATE TABLE `media_states` (`mediaId` TEXT NOT NULL, `userId` TEXT NOT NULL, `statusTag` TEXT)")
+            db.execSQL("INSERT INTO `media_states` VALUES ('ignored', 'u1', 'Ignored')")
+            db.execSQL("INSERT INTO `media_states` VALUES ('watched', 'u1', 'Finished')")
+            monologMigration9To10Statements().forEach(db::execSQL)
+
+            db.rawQuery("SELECT `mediaId` FROM `media_states` ORDER BY `mediaId`", null).use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("watched", c.getString(0))
+                assertTrue(!c.moveToNext())
+            }
+            db.execSQL(
+                "INSERT INTO `dismissed_titles` (`userId`, `mediaId`, `dismissedAtEpochMs`) VALUES ('u1', 'm1', 123)",
+            )
+            db.rawQuery("SELECT `dismissedAtEpochMs` FROM `dismissed_titles` WHERE `mediaId` = 'm1'", null).use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(123L, c.getLong(0))
             }
         } finally {
             db.close()

@@ -139,6 +139,9 @@ class MonologViewModel(
     val episodeProgress: StateFlow<Map<String, Set<String>>> = syncRepository.observeEpisodeProgress()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
 
+    private val dismissedTitleIds: StateFlow<Set<String>> = syncRepository.observeDismissedTitles()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptySet())
+
     val upNextShows: StateFlow<List<UpNextItem>> = combine(
         cachedMedia,
         mediaStates,
@@ -246,19 +249,37 @@ class MonologViewModel(
     private val _exploreShowcase = MutableStateFlow(
         defaultExploreShowcaseCategories().map { ExploreCarouselSection(it, isLoading = true) },
     )
-    val exploreShowcase: StateFlow<List<ExploreCarouselSection>> = _exploreShowcase.asStateFlow()
+    val exploreShowcase: StateFlow<List<ExploreCarouselSection>> = combine(
+        _exploreShowcase,
+        dismissedTitleIds,
+    ) { sections, dismissed ->
+        sections.map { section ->
+            section.copy(entries = section.entries.filterNot { it.id in dismissed })
+        }
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000L),
+        defaultExploreShowcaseCategories().map { ExploreCarouselSection(it, isLoading = true) },
+    )
 
     private val _exploreCategoryPage = MutableStateFlow(ExploreCategoryPageState())
-    val exploreCategoryPage: StateFlow<ExploreCategoryPageState> = _exploreCategoryPage.asStateFlow()
+    val exploreCategoryPage: StateFlow<ExploreCategoryPageState> = combine(
+        _exploreCategoryPage,
+        dismissedTitleIds,
+    ) { page, dismissed ->
+        page.copy(entries = page.entries.filterNot { it.id in dismissed })
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), ExploreCategoryPageState())
 
     val exploreForYou: StateFlow<List<MediaEntry>> = combine(
         cachedMedia,
         _rawExploreFeed,
         mediaStates,
         playlists,
-    ) { cached, raw, states, userPlaylists ->
+        dismissedTitleIds,
+    ) { cached, raw, states, userPlaylists, dismissed ->
         val libraryIds = states.keys + userPlaylists.flatMap { it.mediaIds }
         buildForYouRecommendations((cached + raw).distinctBy { it.id }, libraryIds, states)
+            .filterNot { it.id in dismissed }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     private val _aiFilter = MutableStateFlow(ExploreFilterState())
@@ -404,7 +425,7 @@ class MonologViewModel(
     private var unifiedSearchJob: Job? = null
     private var giphyJob: Job? = null
 
-    val filteredCatalog: StateFlow<List<MediaEntry>> = combine(
+    private val filteredCatalogBase: StateFlow<List<MediaEntry>> = combine(
         _rawExploreFeed,
         mediaById,
         _exploreFilter,
@@ -425,6 +446,13 @@ class MonologViewModel(
             defaultSort = prefs.defaultSort,
             applyQueryFilter = !isLiveFeed,
         )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val filteredCatalog: StateFlow<List<MediaEntry>> = combine(
+        filteredCatalogBase,
+        dismissedTitleIds,
+    ) { base, dismissed ->
+        base.filterNot { it.id in dismissed }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     init {
@@ -1277,6 +1305,19 @@ class MonologViewModel(
     }
 
     // Strict 1-to-1 Status Tag Assignment
+    fun ignoreTitleForNow(mediaId: String) {
+        viewModelScope.launch {
+            syncRepository.dismissTitleForNow(mediaId)
+            _statusBanner.value = "Hidden from Explore for now"
+        }
+    }
+
+    fun restoreIgnoredTitle(mediaId: String) {
+        viewModelScope.launch {
+            syncRepository.restoreDismissedTitle(mediaId)
+        }
+    }
+
     fun setMediaStatus(mediaId: String, statusTag: StatusTag?) {
         val current = mediaStates.value[mediaId] ?: UserMediaState(mediaId = mediaId)
         val next = current.copy(statusTag = statusTag)
