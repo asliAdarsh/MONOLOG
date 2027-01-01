@@ -98,8 +98,13 @@ import com.example.data.model.UpNextItem
 import com.example.data.model.UserMediaState
 import com.example.data.model.UserPreferences
 import com.example.data.model.ViewMode
+import com.example.ui.components.CategoryGridSkeleton
 import com.example.ui.components.CollectionPosterMosaic
 import com.example.ui.components.DropdownSelector
+import com.example.ui.components.ExploreCarouselSkeleton
+import com.example.ui.components.MediaListSkeleton
+import com.example.ui.components.rememberSlowLoading
+import com.example.ui.components.SkeletonPosterCard
 import com.example.ui.components.FullPageFilterDialog
 import com.example.ui.components.HairlineBadge
 import com.example.ui.components.headerSwipe
@@ -447,6 +452,7 @@ private fun FilmsExploreContent(
     val showShowcase = filter.query.isBlank() &&
         filter.activeFilterCount == 0 &&
         filter.selectedMediaType == null
+    val showSlowSkeleton = rememberSlowLoading(isLoading && entries.isEmpty())
 
     @Composable
     fun ExploreHeaderItems() {
@@ -587,18 +593,31 @@ private fun FilmsExploreContent(
             }
         }
     } else if (isLoading && entries.isEmpty()) {
-        Column(
+        LazyColumn(
             modifier = modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+            contentPadding = PaddingValues(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            CircularProgressIndicator(modifier = Modifier.size(32.dp))
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = "Loading live catalog from TMDB & AniList...",
-                style = MaterialTheme.typography.bodyMedium,
-                color = ext.mutedText,
-            )
+            item(key = "explore_header") { ExploreHeaderItems() }
+            item(key = "explore_loading") {
+                if (showSlowSkeleton) {
+                    ExploreCarouselSkeleton()
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(32.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "Loading live catalog from TMDB & AniList...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ext.mutedText,
+                        )
+                    }
+                }
+            }
         }
     } else if (entries.isEmpty()) {
         LazyColumn(
@@ -824,21 +843,33 @@ private fun ExploreShowcaseCarousel(
             }
         }
         when {
-            section.isLoading -> Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                repeat(3) {
-                    Surface(
-                        modifier = Modifier
-                            .width(132.dp)
-                            .height(190.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, ext.hairlineBorder),
+            section.isLoading -> {
+                val slowSkeleton = rememberSlowLoading(section.isLoading)
+                if (slowSkeleton) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                        repeat(3) { SkeletonPosterCard() }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        repeat(3) {
+                            Surface(
+                                modifier = Modifier
+                                    .width(132.dp)
+                                    .height(190.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, ext.hairlineBorder),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                }
+                            }
                         }
                     }
                 }
@@ -893,6 +924,7 @@ private fun ExploreCategoryPageContent(
 ) {
     val category = state.category ?: return
     val ext = LocalMonologColors.current
+    val showSlowSkeleton = rememberSlowLoading(state.isLoading && state.entries.isEmpty())
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -927,7 +959,15 @@ private fun ExploreCategoryPageContent(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
             ) {
-                CircularProgressIndicator(modifier = Modifier.size(30.dp))
+                if (showSlowSkeleton) {
+                    CategoryGridSkeleton(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = 8.dp),
+                    )
+                } else {
+                    CircularProgressIndicator(modifier = Modifier.size(30.dp))
+                }
             }
             state.networkError -> Box(
                 modifier = Modifier.fillMaxSize(),
@@ -1184,7 +1224,13 @@ private fun PublicCollectionsFeed(
 ) {
     val ext = LocalMonologColors.current
     val context = LocalContext.current
-    if (collections.isEmpty()) {
+    val showSlowSkeleton = rememberSlowLoading(collections.isEmpty() && isRefreshing)
+    if (collections.isEmpty() && showSlowSkeleton) {
+        MediaListSkeleton(
+            count = 4,
+            modifier = modifier.padding(top = 8.dp),
+        )
+    } else if (collections.isEmpty()) {
         Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             Surface(
                 modifier = Modifier

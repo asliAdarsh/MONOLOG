@@ -80,7 +80,9 @@ import com.example.ui.components.CollapsibleFiltersPanel
 import com.example.ui.components.headerSwipe
 import com.example.ui.components.EditorialPoster
 import com.example.ui.components.HairlineBadge
+import com.example.ui.components.MediaListSkeleton
 import com.example.ui.components.MediaRowItem
+import com.example.ui.components.rememberSlowLoading
 import com.example.ui.components.MonogramAvatar
 import com.example.ui.components.StatusBadge
 import com.example.ui.theme.LocalMonologColors
@@ -145,6 +147,7 @@ fun AiSearchScreen(
     val ext = LocalMonologColors.current
     var filtersExpanded by remember { mutableStateOf(false) }
     var searchFiltersExpanded by remember { mutableStateOf(false) }
+    val slowSearchLoading = rememberSlowLoading(isUnifiedSearching && unifiedQuery.isNotBlank())
 
     val matchingReviews = remember(unifiedQuery, publicReviews) {
         val q = unifiedQuery.trim().lowercase()
@@ -474,6 +477,10 @@ fun AiSearchScreen(
                                 }
                             }
                         }
+                    }
+                } else if (slowSearchLoading) {
+                    item {
+                        MediaListSkeleton(count = 4)
                     }
                 } else when (categoryTab) {
                     SearchCategoryTab.FILMS -> {
