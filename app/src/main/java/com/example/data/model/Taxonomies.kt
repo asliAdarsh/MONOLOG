@@ -187,6 +187,20 @@ enum class StatusTag(val label: String, val shortCode: String) {
     }
 }
 
+enum class AccentColor(val label: String) {
+    MONOCHROME("Monochrome"),
+    AMBER("Amber"),
+    ROSE("Rose"),
+    VIOLET("Violet"),
+    EMERALD("Emerald"),
+    SKY("Sky");
+
+    companion object {
+        fun fromName(raw: String?): AccentColor =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: MONOCHROME
+    }
+}
+
 enum class MonologThemeMode(val label: String) {
     DARK("Obsidian"),
     LIGHT("Paper"),

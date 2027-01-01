@@ -75,6 +75,7 @@ fun ByokConfigSheet(
     onTestConnection: (provider: ByokProvider, model: String, customBaseUrl: String, apiKeyInput: String, openCodePlan: OpenCodePlan) -> Unit,
     onClearTestStatus: () -> Unit,
     onDismiss: () -> Unit,
+    embedded: Boolean = false,
 ) {
     val ext = LocalMonologColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -134,18 +135,17 @@ fun ByokConfigSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = {
-            onClearTestStatus()
-            onDismiss()
-        },
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-    ) {
+    val content: @Composable () -> Unit = {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .then(
+                    if (embedded) {
+                        Modifier
+                    } else {
+                        Modifier.verticalScroll(rememberScrollState())
+                    },
+                )
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -538,7 +538,7 @@ fun ByokConfigSheet(
                         apiKeyInput.trim().takeIf { it.isNotBlank() },
                         selectedOpenCodePlan,
                     )
-                    onDismiss()
+                    if (!embedded) onDismiss()
                 },
                 enabled = (hasSavedKey || apiKeyInput.isNotBlank()) &&
                     (selectedProvider != ByokProvider.CUSTOM || customBaseUrl.trim().startsWith("https://")),
@@ -554,6 +554,21 @@ fun ByokConfigSheet(
                     },
                 )
             }
+        }
+    }
+
+    if (embedded) {
+        content()
+    } else {
+        ModalBottomSheet(
+            onDismissRequest = {
+                onClearTestStatus()
+                onDismiss()
+            },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            content()
         }
     }
 

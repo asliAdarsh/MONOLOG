@@ -11,6 +11,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.example.data.model.AccentColor
 import com.example.data.model.MonologThemeMode
 
 @Immutable
@@ -252,6 +253,7 @@ private val MonologShapes = Shapes(
 @Composable
 fun MonologTheme(
     themeMode: MonologThemeMode = MonologThemeMode.DARK,
+    accentColor: AccentColor = AccentColor.MONOCHROME,
     fontScale: Float = 1.0f,
     reduceMotion: Boolean = false,
     content: @Composable () -> Unit,
@@ -331,12 +333,46 @@ fun MonologTheme(
         )
     }
 
+    val accentScheme = when (accentColor) {
+        AccentColor.MONOCHROME -> colorScheme
+        AccentColor.AMBER -> colorScheme.copy(
+            primary = Color(0xFFE0A84F),
+            onPrimary = Color(0xFF1F1608),
+            tertiary = Color(0xFFE0A84F),
+            onTertiary = Color(0xFF1F1608),
+        )
+        AccentColor.ROSE -> colorScheme.copy(
+            primary = Color(0xFFE58AA3),
+            onPrimary = Color(0xFF2A1018),
+            tertiary = Color(0xFFE58AA3),
+            onTertiary = Color(0xFF2A1018),
+        )
+        AccentColor.VIOLET -> colorScheme.copy(
+            primary = Color(0xFFB69CFF),
+            onPrimary = Color(0xFF1A1230),
+            tertiary = Color(0xFFB69CFF),
+            onTertiary = Color(0xFF1A1230),
+        )
+        AccentColor.EMERALD -> colorScheme.copy(
+            primary = Color(0xFF74C9A4),
+            onPrimary = Color(0xFF0E261C),
+            tertiary = Color(0xFF74C9A4),
+            onTertiary = Color(0xFF0E261C),
+        )
+        AccentColor.SKY -> colorScheme.copy(
+            primary = Color(0xFF79B8F2),
+            onPrimary = Color(0xFF0B1F33),
+            tertiary = Color(0xFF79B8F2),
+            onTertiary = Color(0xFF0B1F33),
+        )
+    }
+
     CompositionLocalProvider(
         LocalMonologColors provides extended,
         LocalReduceMotion provides reduceMotion,
     ) {
         MaterialTheme(
-            colorScheme = colorScheme,
+            colorScheme = accentScheme,
             typography = monologTypography(fontScale),
             shapes = MonologShapes,
             content = content,

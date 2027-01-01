@@ -18,6 +18,7 @@ import com.example.data.local.PreferencesStore
 import com.example.data.local.SavedCollectionEntity
 import com.example.data.local.SearchHistoryEntity
 import com.example.data.local.SnapshotEntity
+import com.example.data.model.AccentColor
 import com.example.data.model.DiscussionComment
 import com.example.data.model.DiscussionThread
 import com.example.data.model.FirestoreComment
@@ -408,6 +409,7 @@ class MonologSyncRepository(
                     bannerDataOrUrl = remoteProfile.bannerDataOrUrl,
                     profileFrameStyle = ProfileFrameStyle.fromName(remoteProfile.profileFrameStyle),
                     themeMode = MonologThemeMode.fromName(remoteProfile.theme),
+                    accentColor = AccentColor.fromName(remoteProfile.accentColor),
                     viewMode = ViewMode.fromName(remoteProfile.viewMode),
                     grayscaleArtwork = remoteProfile.grayscaleArtwork,
                     compactDensity = remoteProfile.compactDensity,
@@ -884,6 +886,7 @@ class MonologSyncRepository(
                 bio = prefs.bio,
                 favoriteMedium = prefs.favoriteMedium,
                 theme = prefs.themeMode.name,
+                accentColor = prefs.accentColor.name,
                 viewMode = prefs.viewMode.name,
                 grayscaleArtwork = prefs.grayscaleArtwork,
                 compactDensity = prefs.compactDensity,

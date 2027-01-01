@@ -55,6 +55,7 @@ class PortabilityService {
             put("bio", prefs.bio)
             put("favoriteMedium", prefs.favoriteMedium)
             put("themeMode", prefs.themeMode.name)
+            put("accentColor", prefs.accentColor.name)
             put("viewMode", prefs.viewMode.name)
             put("grayscaleArtwork", prefs.grayscaleArtwork)
             put("compactDensity", prefs.compactDensity)
