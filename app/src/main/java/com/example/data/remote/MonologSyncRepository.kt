@@ -19,6 +19,7 @@ import com.example.data.local.PreferencesStore
 import com.example.data.local.SavedCollectionEntity
 import com.example.data.local.SearchHistoryEntity
 import com.example.data.local.SnapshotEntity
+import com.example.data.local.SwipeDiscoverySeenEntity
 import com.example.data.model.AccentColor
 import com.example.data.model.DiscussionComment
 import com.example.data.model.DiscussionThread
@@ -140,6 +141,35 @@ class MonologSyncRepository(
 
     fun observeDismissedTitles(): Flow<Set<String>> =
         dao.observeDismissedTitles(currentUserId).map { rows -> rows.map { it.mediaId }.toSet() }
+
+    fun observeSwipeDiscoverySeen(): Flow<Set<String>> =
+        dao.observeSwipeDiscoverySeen(currentUserId).map { rows -> rows.map { it.mediaId }.toSet() }
+
+    suspend fun markSwipeDiscoverySeen(mediaId: String, action: String) {
+        dao.upsertSwipeDiscoverySeen(
+            SwipeDiscoverySeenEntity(
+                userId = currentUserId,
+                mediaId = mediaId,
+                action = action,
+                seenAtEpochMs = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    suspend fun unmarkSwipeDiscoverySeen(mediaId: String) {
+        dao.deleteSwipeDiscoverySeen(currentUserId, mediaId)
+    }
+
+    suspend fun clearSwipeDiscoverySeen() {
+        dao.clearSwipeDiscoverySeen(currentUserId)
+    }
+
+    fun observeSwipeTutorialCompleted(): Flow<Boolean> =
+        prefsStore.observeSwipeTutorialCompleted(currentUserId)
+
+    suspend fun setSwipeTutorialCompleted(completed: Boolean) {
+        prefsStore.setSwipeTutorialCompleted(currentUserId, completed)
+    }
 
     suspend fun dismissTitleForNow(mediaId: String) {
         dao.upsertDismissedTitle(

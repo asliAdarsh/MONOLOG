@@ -142,6 +142,12 @@ class MonologViewModel(
     private val dismissedTitleIds: StateFlow<Set<String>> = syncRepository.observeDismissedTitles()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptySet())
 
+    val swipeDiscoverySeenIds: StateFlow<Set<String>> = syncRepository.observeSwipeDiscoverySeen()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptySet())
+
+    val swipeTutorialCompleted: StateFlow<Boolean> = syncRepository.observeSwipeTutorialCompleted()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), false)
+
     val upNextShows: StateFlow<List<UpNextItem>> = combine(
         cachedMedia,
         mediaStates,
@@ -1305,6 +1311,22 @@ class MonologViewModel(
     }
 
     // Strict 1-to-1 Status Tag Assignment
+    fun markSwipeSeen(mediaId: String, action: String) {
+        viewModelScope.launch { syncRepository.markSwipeDiscoverySeen(mediaId, action) }
+    }
+
+    fun unmarkSwipeSeen(mediaId: String) {
+        viewModelScope.launch { syncRepository.unmarkSwipeDiscoverySeen(mediaId) }
+    }
+
+    fun resetSwipeDiscoveryProgress() {
+        viewModelScope.launch { syncRepository.clearSwipeDiscoverySeen() }
+    }
+
+    fun completeSwipeTutorial() {
+        viewModelScope.launch { syncRepository.setSwipeTutorialCompleted(true) }
+    }
+
     fun ignoreTitleForNow(mediaId: String) {
         viewModelScope.launch {
             syncRepository.dismissTitleForNow(mediaId)

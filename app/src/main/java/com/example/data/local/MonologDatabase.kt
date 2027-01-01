@@ -20,11 +20,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CachedMediaEntity::class,
         CachedArtistEntity::class,
         DismissedTitleEntity::class,
+        SwipeDiscoverySeenEntity::class,
         EpisodeProgressEntity::class,
         CachedCommunityPostEntity::class,
         CachedPublicCollectionEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = false,
 )
 abstract class MonologDatabase : RoomDatabase() {
@@ -178,6 +179,12 @@ abstract class MonologDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                monologMigration10To11Statements().forEach(db::execSQL)
+            }
+        }
+
         fun getInstance(context: Context): MonologDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -185,7 +192,7 @@ abstract class MonologDatabase : RoomDatabase() {
                     MonologDatabase::class.java,
                     "monolog_cache.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
                     .build()
                     .also { instance = it }
             }
@@ -236,6 +243,18 @@ internal fun monologMigration9To10Statements(): List<String> = listOf(
         `userId` TEXT NOT NULL,
         `mediaId` TEXT NOT NULL,
         `dismissedAtEpochMs` INTEGER NOT NULL,
+        PRIMARY KEY(`userId`, `mediaId`)
+    )
+    """.trimIndent(),
+)
+
+internal fun monologMigration10To11Statements(): List<String> = listOf(
+    """
+    CREATE TABLE IF NOT EXISTS `swipe_discovery_seen` (
+        `userId` TEXT NOT NULL,
+        `mediaId` TEXT NOT NULL,
+        `action` TEXT NOT NULL,
+        `seenAtEpochMs` INTEGER NOT NULL,
         PRIMARY KEY(`userId`, `mediaId`)
     )
     """.trimIndent(),

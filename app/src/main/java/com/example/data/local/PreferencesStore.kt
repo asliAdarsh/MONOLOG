@@ -88,6 +88,16 @@ class PreferencesStore(context: Context) {
         }
     }
 
+    fun observeSwipeTutorialCompleted(uid: String): Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[booleanPreferencesKey("${keyPrefix(uid)}swipe_tutorial_completed")] ?: false
+    }
+
+    suspend fun setSwipeTutorialCompleted(uid: String, completed: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[booleanPreferencesKey("${keyPrefix(uid)}swipe_tutorial_completed")] = completed
+        }
+    }
+
     fun isSeededFlow(uid: String): Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[booleanPreferencesKey("${keyPrefix(uid)}seeded")] ?: false
     }

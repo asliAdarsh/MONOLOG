@@ -121,6 +121,14 @@ data class DismissedTitleEntity(
     val dismissedAtEpochMs: Long,
 )
 
+@Entity(tableName = "swipe_discovery_seen", primaryKeys = ["userId", "mediaId"])
+data class SwipeDiscoverySeenEntity(
+    val userId: String,
+    val mediaId: String,
+    val action: String,
+    val seenAtEpochMs: Long,
+)
+
 @Entity(tableName = "episode_progress", primaryKeys = ["userId", "mediaId", "seasonNumber", "episodeNumber"])
 data class EpisodeProgressEntity(
     val userId: String,

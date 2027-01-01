@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteDatabase
 import com.example.data.local.monologMigration7To8Statements
 import com.example.data.local.monologMigration8To9Statements
 import com.example.data.local.monologMigration9To10Statements
+import com.example.data.local.monologMigration10To11Statements
 import com.example.data.model.MediaEntry
 import com.example.data.model.MediaType
 import com.example.data.model.StatusTag
@@ -119,6 +120,24 @@ class TvProgressTest {
             db.rawQuery("SELECT `dismissedAtEpochMs` FROM `dismissed_titles` WHERE `mediaId` = 'm1'", null).use { c ->
                 assertTrue(c.moveToFirst())
                 assertEquals(123L, c.getLong(0))
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `migration 10 to 11 creates swipe discovery seen table`() {
+        val db = SQLiteDatabase.create(null)
+        try {
+            monologMigration10To11Statements().forEach(db::execSQL)
+            db.execSQL(
+                "INSERT INTO `swipe_discovery_seen` (`userId`, `mediaId`, `action`, `seenAtEpochMs`) VALUES ('u1', 'm1', 'FINISHED', 42)",
+            )
+            db.rawQuery("SELECT `mediaId`, `action` FROM `swipe_discovery_seen` WHERE `userId` = 'u1'", null).use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("m1", c.getString(0))
+                assertEquals("FINISHED", c.getString(1))
             }
         } finally {
             db.close()
